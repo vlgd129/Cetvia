@@ -212,10 +212,10 @@ test('ten fresh page resumes add zero requests or refresh schedules and keep scr
   assert.deepEqual(f.scheduled.slice(originalSchedules).map(item => item.delay), [0, 0]);
 });
 
-test('all three bridge turn states remain visible across ten retained-page resumes without extra requests', async () => {
+test('delivery stays quiet and thinking/disconnection remain visible across retained-page resumes', async () => {
   const state = { connected: true, busy: false, turnState: 'delivered', messages: [] };
   const f = await fixture('existing-bridge', state);
-  for (const [turnState, label] of [['delivered', '已送达'], ['thinking', '伙伴正在说…'], ['channel_down', '通道断了·正在重连']]) {
+  for (const [turnState, label] of [['delivered', ''], ['thinking', '伙伴正在说…'], ['channel_down', '通道断了·正在重连']]) {
     state.turnState = turnState;
     state.connected = turnState !== 'channel_down';
     await f.refresh();
@@ -225,7 +225,7 @@ test('all three bridge turn states remain visible across ten retained-page resum
     for (let cycle = 0; cycle < 10; cycle++) {
       f.event('focus'); f.event('cetvia:chat-resume');
       assert.equal(f.element('turn-status').textContent, label);
-      assert.equal(f.element('turn-status').hidden, false);
+      assert.equal(f.element('turn-status').hidden, turnState === 'delivered');
       assert.equal(f.element('turn-status').dataset.state, turnState);
       assert.equal(f.element('draft').value, '保留三态草稿');
       assert.equal(f.element('scroll-area').scrollTop, 137);
@@ -245,8 +245,9 @@ test('rejected bridge authentication keeps the draft and does not ask to unlock 
   assert.equal(draft.value, '你好');
   assert.equal(element('locked').hidden, true);
   assert.equal(element('send').disabled, true);
-  assert.match(element('notice-text').textContent, /令牌无效或已失效/);
-  assert.match(element('notice-text').textContent, /输入内容已保留/);
+  assert.match(element('notice-text').textContent, /正在等待桥接连接恢复/);
+  const retry = element('messages').children[0].children[1].children.find(node => node.className === 'message-retry');
+  assert.equal(retry.title, '没送出去，点这里重发');
 });
 
 test('bundled DSH retains its sign-in and blank identity UI', async () => {

@@ -91,7 +91,7 @@ let retryInterval = ACTIVE_INTERVAL;
 let pending;
 let delivery = null;
 let turnState;
-const turnStateText = { delivered: '已送达', thinking: '{name}正在说…', channel_down: '通道断了·正在重连' };
+const turnStateText = { delivered: '', thinking: '{name}正在说…', channel_down: '通道断了·正在重连' };
 const turnStateTone = { delivered: 'delivered', thinking: 'thinking', channel_down: 'down' };
 let stateCode;
 let setupReady = false;
@@ -229,19 +229,16 @@ function publishDesktopStatus(connectionText, usesSetup) {
   let deliveryText = '';
   let deliveryTone = '';
   if (mode === 'chat') {
-    if (existingBridge && Object.hasOwn(turnStateText, turnState)) {
-      deliveryText = personalized(turnStateText[turnState]);
+    // CETVIA_STATUS_QUIET_V1（2026-12-03 主人要求）：送达成功不再显示「已送达」，
+    // 只在真正异常（通道断了）或她正在说的时候才出字。
+    const turnText = existingBridge ? turnStateText[turnState] : '';
+    if (existingBridge && turnText) {
+      deliveryText = personalized(turnText);
       deliveryTone = turnStateTone[turnState];
     } else if (usesSetup && connected && pending?.phase !== 'uncertain' && !sending) {
       if (busy) {
         deliveryText = assistantName() + '正在回复…';
         deliveryTone = 'thinking';
-      } else if (delivery === 'awaiting-log' || delivery === 'accepted-no-reply') {
-        deliveryText = '已送达';
-        deliveryTone = 'delivered';
-      } else if (delivery === 'reply-observed') {
-        deliveryText = '已回复';
-        deliveryTone = 'delivered';
       }
     }
   }
@@ -372,25 +369,51 @@ function messageItem(message) {
 
   const content = document.createElement('p');
   content.textContent = message.text;
+  // CETVIA_STICKER_ONLY_IMAGE_V2（2026-12-03 主人圈出来的「（表情）」空气泡）：
+  // 只有传输标记、又没有图的消息（一般是表情消息在历史里的文字副本），整条不渲染，
+  // 免得同一张表情出来两个气泡。
+  const stickerTagMatch = /^\[表情[^\]]*\]\s*/.exec(String(message.text || ''));
+  if (stickerTagMatch && !(own && message.stickerUrl)) {
+    const rest = String(message.text || '').slice(stickerTagMatch[0].length).trim();
+    if (!rest || rest === '表情') {
+      const bare = document.createElement('li');
+      bare.hidden = true;
+      return bare;
+    }
+    content.textContent = rest;
+  }
+  if (own && message.stickerUrl) content.hidden = true;
   body.append(byline, content);
   if (own && message.stickerUrl) {
     const picture = document.createElement('img');
     picture.className = 'message-sticker-image';
-    picture.alt = message.text || '表情';
+    picture.alt = '表情';
     picture.loading = 'lazy';
     picture.decoding = 'async';
     picture.referrerPolicy = 'no-referrer';
     picture.src = message.stickerUrl;
     picture.addEventListener('error', () => {
       picture.hidden = true;
-      content.textContent = (message.text || '表情') + '（图片暂不可用）';
+      content.hidden = false;
+      content.textContent = '（表情）';
     }, { once: true });
-    const receipt = document.createElement('p');
-    receipt.className = 'message-sticker-receipt';
-    receipt.textContent = message.stickerStatus === 'confirmed' ? '已交给' + assistantName() :
-      message.stickerStatus === 'rejected' ? '未送达' : '送达待确认，不会自动重发';
-    if (message.receiptId) receipt.title = '回执：' + message.receiptId;
-    body.append(picture, receipt);
+    // 不再写「已交给…/未送达/送达待确认」这些回执文字：失败改成气泡旁的「!」。
+    body.append(picture);
+  }
+  // CETVIA_RETRY_BADGE_V1（2026-12-03 主人要求，像 QQ 那样）：
+  // 没送出去的消息在气泡后面挂一个红色「!」，点它用原内容重发。
+  if (message.failed) {
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'message-retry';
+    retry.textContent = '!';
+    retry.title = '没送出去，点这里重发';
+    retry.setAttribute('aria-label', '重发这条消息');
+    retry.addEventListener('click', (event) => {
+      event.preventDefault();
+      retryMessage(message, retry);
+    });
+    body.append(retry);
   }
   item.append(avatar, body);
   return item;
@@ -399,8 +422,45 @@ function messageItem(message) {
 function sameMessage(current, nextMessage) {
   return current.id === nextMessage.id && current.text === nextMessage.text &&
     current.role === nextMessage.role && current.at === nextMessage.at &&
-    current.stickerUrl === nextMessage.stickerUrl && current.stickerStatus === nextMessage.stickerStatus;
+    current.stickerUrl === nextMessage.stickerUrl && current.stickerStatus === nextMessage.stickerStatus &&
+    current.failed === nextMessage.failed;
 }
+
+// CETVIA_RETRY_BADGE_V1：重发一条失败的消息（文字走正常输入框提交，表情走表情发送接口）。
+async function retryMessage(message, button) {
+  if (button) button.disabled = true;
+  try {
+    if (message.stickerId) {
+      const { status, data } = await request('/chat/api/stickers/send',
+        { id: message.stickerId, requestId: crypto.randomUUID() });
+      const ok = status >= 200 && status < 300 && data &&
+        (data.status === 'confirmed' || data.serverConfirmed === true);
+      if (ok) {
+        message.failed = false;
+        renderTimeline();
+        return;
+      }
+    } else if (message.text) {
+      input.value = message.text;
+      message.failed = false;
+      renderTimeline();
+      if (!sending) node('composer').requestSubmit();
+      return;
+    }
+  } catch { /* 网络失败就保持感叹号 */ }
+  if (button) button.disabled = false;
+}
+
+// 表情发送失败时（stickers.js 抛出的事件）给最近一条自己的表情消息挂感叹号。
+window.addEventListener('cetvia:sticker-failed', (event) => {
+  const detail = event.detail || {};
+  const stickers = pageMessages.filter((m) => m.role === 'user' && m.stickerUrl);
+  const last = stickers.at(-1);
+  if (!last) return;
+  last.failed = true;
+  if (typeof detail.id === 'string' && detail.id) last.stickerId = detail.id;
+  renderTimeline();
+});
 
 function renderHistory(next, identityChanged = false) {
   const empty = node('empty');
@@ -669,7 +729,14 @@ node('composer').addEventListener('submit', async (event) => {
       }
     } else if (definiteSendFailures.has(data?.code)) {
       pending = undefined;
-      feedback = problemFor(data.code) + ' 消息未送达，输入内容已保留。';
+      // CETVIA_RETRY_BADGE_V1：确定失败不再写底部红条，改成在气泡旁挂「!」，
+      // 点击用原文本重发（像 QQ 那样）。
+      if (mode === 'chat' && (!integrated || existingBridge)) {
+        pageMessages.push({ id: Symbol(), role: 'user', text, at: submittedAt, failed: true });
+        renderTimeline();
+        scrollToLatest();
+      }
+      feedback = '';
       if (data.code === 'CHAT_BUSY') busy = true;
       if (bridgeUnavailable.has(data.code)) connected = false;
       if (cetviaUnavailable.has(data.code)) {

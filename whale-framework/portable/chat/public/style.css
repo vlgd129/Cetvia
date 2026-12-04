@@ -237,6 +237,15 @@ button:disabled { cursor: default; }
 .message-user p { background: #edf2ff; border-color: #dbe4fa; border-radius: 13px 5px 13px 13px; }
 .message-sticker-image { display: block; max-width: 180px; max-height: 180px; width: auto; height: auto; object-fit: contain; border-radius: 12px; }
 .message-sticker-receipt { color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+/* CETVIA_RETRY_BADGE_V1：没送出去的消息旁那个红色「!」，点了重发。 */
+.message-retry {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; margin: 4px 0 0 6px; padding: 0;
+  border-radius: 50%; border: 1px solid #d93025; background: #fdecea; color: #d93025;
+  font: 700 13px/1 "Segoe UI", "Microsoft YaHei", sans-serif; cursor: pointer;
+}
+.message-retry:hover { background: #f9d7d3; }
+.message-retry:disabled { opacity: .5; cursor: default; }
 .latest { position: absolute; right: max(20px, calc((100% - var(--width)) / 2)); bottom: 8px; box-shadow: 0 3px 10px #25376516; }
 
 .composer-wrap { grid-row: 3; padding: 8px 0 max(12px, env(safe-area-inset-bottom)); }

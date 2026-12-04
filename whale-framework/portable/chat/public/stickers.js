@@ -210,7 +210,7 @@ async function load(force = false) {
       if (!row || typeof row.id !== 'string' || !row.id || row.id.length > 240 || seen.has(row.id)) return [];
       seen.add(row.id);
       const recent = typeof row.recentAt === 'number' ? row.recentAt : Date.parse(row.recentAt);
-      return [{ id: row.id, url: row.url, desc: shortText(row.desc, 80) || '未命名表情',
+      return [{ id: row.id, url: row.url, desc: shortText(row.desc, 80) || '',
         source: row.source === 'local' ? 'local' : 'bridge', recentAt: Number.isFinite(recent) ? recent : null }];
     });
     if (pending?.contextId && data.contextId && pending.contextId !== data.contextId) {
@@ -245,17 +245,19 @@ async function applyReceipt(data) {
     const receiptId = shortText(String(data.receiptId ?? data.messageId ?? ''), 100);
     pending = null;
     rememberPending(null);
-    showReceipt('confirmed', '表情已交给' + assistantName() + '。',
-      [saved?.desc ? '「' + saved.desc + '」' : '', receiptId ? '回执 ' + receiptId : '已确认接收'].filter(Boolean).join(' · '));
+    // CETVIA_STICKER_QUIET_V1：送成功了就不再弹「表情已交给渟」这种回执，
+    // 只在失败/待确认时才提示（静默成功，别刷存在感）。
+    void receiptId;
     window.dispatchEvent(new CustomEvent('cetvia:sticker-updated'));
     await load(true);
   } else if (data?.status === 'rejected') {
+    // CETVIA_RETRY_BADGE_V1：失败不再弹底部红条，改成在气泡旁挂「!」（由 app.js 处理）。
+    window.dispatchEvent(new CustomEvent('cetvia:sticker-failed', { detail: { id: pending?.id, desc: pending?.desc } }));
     pending = null;
     rememberPending(null);
-    showReceipt('rejected', problem(data, '这张表情未能提交，请根据提示处理。'));
   } else {
-    showReceipt('unknown', problem(data, '暂时无法确认表情是否送达，已保留这次请求，不会自动重发。'),
-      '点击「核对回执」只查询原请求，不会再次发送。');
+    window.dispatchEvent(new CustomEvent('cetvia:sticker-failed', { detail: { id: pending?.id, desc: pending?.desc } }));
+    showReceipt('unknown', '暂时无法确认这张表情是否送达。');
   }
   updateControls();
 }
@@ -269,7 +271,8 @@ async function sendSticker(row) {
   }
   pending = intent;
   sending = true;
-  showReceipt('sending', '正在把「' + row.desc + '」交给' + assistantName() + '…');
+  // CETVIA_STICKER_QUIET_V2（2026-12-03 主人圈出来要删的那行）：
+  // 发送中不再显示「正在把『xxx』交给淳…」这种状态条，安静发就行。
   updateControls();
   try {
     const { response, data } = await request('/chat/api/stickers/send', { id: row.id, requestId: intent.requestId });

@@ -66,7 +66,9 @@ function normalizedRemote(item) {
   if (!url || !bridgeId || bridgeId.length > 256 || /[\p{Cc}]/u.test(bridgeId)) return null;
   const md5 = typeof item.md5 === 'string' && /^[a-f0-9]{32}$/i.test(item.md5) ? item.md5.toLowerCase() : undefined;
   return { id: 'remote:' + hash(md5 ?? bridgeId).slice(0, 32), bridgeId,
-    ...(md5 ? { md5 } : {}), url, desc: clean(item.desc) || '未备注的表情', source: 'bridge' };
+    // CETVIA_STICKER_NONOTE_V1（2026-12-03）：没有备注就留空，别把「未备注的表情」
+    // 当成名字写进聊天文本——它会变成 "[表情] 未备注的表情" 这种噪音。
+    ...(md5 ? { md5 } : {}), url, desc: clean(item.desc) || '', source: 'bridge' };
 }
 
 async function responseJson(response) {
