@@ -1,0 +1,14 @@
+{
+  "name": "cetvia-bridge-mcp",
+  "version": "0.2.23",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "host": "node src/mcp-host-server.js",
+    "web": "node src/mcp-web-search-safe.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "zod": "4.4.3"
+  }
+}

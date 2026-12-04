@@ -1,0 +1,17 @@
+{
+  "testAccountConfirmed": false,
+  "accountId": "<test bot QQ number>",
+  "gatewayPort": 3332,
+  "upstream": {
+    "url": "ws://127.0.0.1:3108/",
+    "token": "<test OneBot WebSocket token>",
+    "provider": "napcat",
+    "application": "<reported app_name>"
+  },
+  "send": {
+    "peer": "<authorized test peer QQ number>",
+    "group": "<optional closed test group number>",
+    "revoke": false,
+    "interactions": false
+  }
+}

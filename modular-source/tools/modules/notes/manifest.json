@@ -1,0 +1,16 @@
+{
+  "id": "notes",
+  "name": "便签",
+  "description": "随手记下一句话，保存在这台电脑。",
+  "icon": "✎",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "both",
+  "permissions": ["fs:read", "fs:write"],
+  "entry": "main.mjs",
+  "ui": "page.html",
+  "actions": [
+    {"name": "read", "label": "读取便签", "args": {}},
+    {"name": "save", "label": "保存便签", "args": {"text": "string"}}
+  ]
+}

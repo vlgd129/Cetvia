@@ -1,0 +1,12 @@
+{
+  "id": "screenshot",
+  "name": "桌面截屏",
+  "description": "截取 Windows 桌面，保存为本机 PNG 文件并返回路径。",
+  "icon": "▣",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "tool",
+  "permissions": [],
+  "entry": "main.mjs",
+  "actions": [{"name":"capture","label":"截取桌面","args":{}}]
+}

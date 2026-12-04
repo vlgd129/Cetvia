@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>小鲸 · QQ 网关管理</title>
+  <link rel="stylesheet" href="/ui/style.css">
+  <script type="module" src="/ui/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="frame topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div class="brand-name">小鲸<span>QQ 网关</span></div>
+      </div>
+      <div class="top-actions">
+        <span class="mode">只读管理</span>
+        <button class="button secondary" id="lock" type="button" hidden>锁定</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="frame main">
+    <section class="login card" id="login" aria-labelledby="login-title">
+      <span class="lock-mark" aria-hidden="true"></span>
+      <h1 id="login-title">连接 QQ 网关</h1>
+      <p>验证访问令牌后，查看本机网关的连接状态和账号资料。</p>
+      <form id="login-form" autocomplete="off">
+        <label for="token">网关访问令牌</label>
+        <input type="password" id="token" autocomplete="off" maxlength="280" autocapitalize="off" spellcheck="false" required aria-describedby="token-help">
+        <p class="hint" id="token-help">支持粘贴令牌或完整的 Bearer 值。刷新页面后需要重新验证。</p>
+        <p id="login-error" class="form-error" role="status" hidden></p>
+        <button class="button primary" id="unlock" type="submit">验证并查看</button>
+      </form>
+    </section>
+
+    <div id="dashboard" hidden>
+      <div class="page-heading">
+        <div>
+          <h1 id="dashboard-title" tabindex="-1">QQ 网关概览</h1>
+        </div>
+        <div class="refresh">
+          <div class="refresh-status">
+            <p id="local-status" role="status">等待连接本机网关</p>
+            <p id="last-check"></p>
+            <p id="auto-status">自动检查已暂停</p>
+          </div>
+          <button class="button secondary" id="refresh" type="button">刷新状态</button>
+        </div>
+      </div>
+      <p class="banner" id="dashboard-error" role="status" hidden></p>
+
+      <section aria-labelledby="status-title">
+        <h2 id="status-title" class="sr-only">运行状态</h2>
+        <dl class="metrics">
+          <div class="metric card">
+            <dt>上游连接</dt>
+            <dd class="metric-value" id="upstream-value">检查中</dd>
+            <dd class="metric-detail" id="upstream-detail">OneBot 连接</dd>
+          </div>
+          <div class="metric card">
+            <dt>上游应用</dt>
+            <dd class="metric-value" id="application-value">检查中</dd>
+            <dd class="metric-detail" id="application-detail">应用与协议版本</dd>
+          </div>
+          <div class="metric card">
+            <dt>QQ 在线状态</dt>
+            <dd class="metric-value" id="online-value">检查中</dd>
+            <dd class="metric-detail" id="online-detail">QQ 会话状态</dd>
+          </div>
+          <div class="metric card">
+            <dt>身份核验</dt>
+            <dd class="metric-value" id="verified-value">检查中</dd>
+            <dd class="metric-detail" id="verified-detail">核对 QQ 账号</dd>
+          </div>
+          <div class="metric card">
+            <dt>发送配置</dt>
+            <dd class="metric-value" id="sending-value">检查中</dd>
+            <dd class="metric-detail" id="sending-detail">网关发送配置</dd>
+          </div>
+        </dl>
+      </section>
+
+      <details class="operations card" id="operations">
+        <summary>
+          <span>链路诊断</span>
+          <span id="operations-status" class="hint"></span>
+        </summary>
+        <dl class="operations-list" id="operations-list" aria-label="链路诊断"></dl>
+      </details>
+
+      <section class="account card" aria-labelledby="account-title">
+        <div class="account-mark" aria-hidden="true">QQ</div>
+        <div>
+          <h2 id="account-title">当前账号</h2>
+          <p class="account-name" id="account-name">正在读取</p>
+          <p class="hint account-id" id="account-id" hidden></p>
+        </div>
+      </section>
+
+      <section class="directory card" aria-labelledby="directory-title">
+        <div class="directory-heading">
+          <h2 id="directory-title">通讯录</h2>
+          <div class="tabs" role="group" aria-label="通讯录类型">
+            <button type="button" data-directory="friends" aria-pressed="true">好友 <span id="friend-count"></span></button>
+            <button type="button" data-directory="groups" aria-pressed="false">群聊 <span id="group-count"></span></button>
+          </div>
+        </div>
+        <div class="directory-toolbar">
+          <label class="sr-only" for="filter">查找好友或群聊</label>
+          <input id="filter" type="search" placeholder="查找昵称、备注或 QQ 号" autocomplete="off">
+        </div>
+        <ul class="directory-list" id="directory-list" aria-label="通讯录列表"></ul>
+        <p id="directory-empty" class="directory-empty" role="status">正在读取</p>
+        <nav class="pagination" id="pagination" aria-label="通讯录分页" hidden>
+          <button class="button secondary" id="previous" type="button">上一页</button>
+          <span id="page-label" role="status"></span>
+          <button class="button secondary" id="next" type="button">下一页</button>
+        </nav>
+      </section>
+    </div>
+    <noscript>请启用 JavaScript 后查看网关状态。</noscript>
+  </main>
+</body>
+</html>

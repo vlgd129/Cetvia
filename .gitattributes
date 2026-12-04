@@ -1,0 +1,14 @@
+* text=auto
+*.cjs text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.vue text eol=lf
+*.ts text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.cmd text eol=crlf
+*.png binary
+*.ico binary
+*.webp binary
+*.jpg binary
+*.wasm binary

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7fc">
+  <title>小鲸 · 本地聊天</title>
+  <link rel="icon" href="/icon.png" type="image/png">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="会话信息">
+      <div class="brand">
+        <img class="brand-avatar" src="/icon.png" alt="" width="46" height="46">
+        <div>
+          <div class="brand-name" data-persona>小鲸</div>
+          <div class="brand-description">本地聊天</div>
+        </div>
+      </div>
+
+      <div class="session">
+        <span class="session-mark" aria-hidden="true"></span>
+        <div>
+          <div class="session-title">当前会话</div>
+          <div class="session-detail" id="save-state" role="status">正在读取记录</div>
+        </div>
+      </div>
+
+      <dl class="details">
+        <div>
+          <dt>对话模型</dt>
+          <dd id="model-name">读取中</dd>
+        </div>
+        <div>
+          <dt>记忆快照</dt>
+          <dd id="memory-count">读取中</dd>
+          <dd id="snapshot-date" class="snapshot-date" hidden></dd>
+        </div>
+      </dl>
+
+      <button class="new-chat" id="new-chat" type="button" disabled>
+        <span class="plus" aria-hidden="true">+</span>
+        新对话
+      </button>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar">
+        <h1>对话</h1>
+        <div class="connection" id="connection" data-status="checking" role="status">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span id="connection-label">正在连接</span>
+        </div>
+      </header>
+
+      <div class="notice" id="notice" hidden>
+        <p id="notice-text" role="status"></p>
+        <button class="notice-action" id="refresh-state" type="button" hidden>重新连接</button>
+      </div>
+
+      <div class="chat">
+        <section class="chat-scroll" id="chat-scroll" aria-label="聊天记录" tabindex="0">
+          <div class="welcome" id="welcome" hidden>
+            <div class="welcome-image">
+              <img src="/icon.png" alt="" width="84" height="84">
+            </div>
+            <h2>今天想聊些什么？</h2>
+            <div class="prompts" aria-label="话题建议">
+              <button type="button" data-prompt="小鲸，今天想和你聊聊天。">聊聊今天</button>
+              <button type="button" data-prompt="小鲸，陪我想一个今天能完成的小目标吧。">定一个小目标</button>
+              <button type="button" data-prompt="小鲸，可以用你自己的方式介绍一下你自己吗？">认识一下小鲸</button>
+            </div>
+          </div>
+          <ol class="messages" id="messages" aria-label="消息"></ol>
+        </section>
+        <button class="jump" id="jump" type="button" hidden>最新消息 <span aria-hidden="true">↓</span></button>
+      </div>
+
+      <div class="composer-area">
+        <form class="composer" id="composer">
+          <label class="sr-only" for="message">发消息给小鲸</label>
+          <textarea id="message" rows="1" maxlength="2000" placeholder="发消息给小鲸…" aria-describedby="keyboard-tip" disabled></textarea>
+          <button class="send" id="send" type="submit" aria-label="发送消息" title="发送消息" disabled>
+            <span class="send-arrow" aria-hidden="true"></span>
+          </button>
+        </form>
+        <p class="keyboard-tip" id="keyboard-tip">Enter 发送<span aria-hidden="true"> · </span>Shift + Enter 换行</p>
+      </div>
+      <div class="sr-only" id="announce" role="status"></div>
+    </main>
+  </div>
+
+  <dialog class="confirm" id="clear-dialog" aria-labelledby="clear-title" aria-describedby="clear-description">
+    <form method="dialog">
+      <h2 id="clear-title">开启新对话？</h2>
+      <p id="clear-description">新对话会从空白开始，旧记录仍保存在本机。</p>
+      <div class="confirm-actions">
+        <button type="submit" value="cancel" autofocus>取消</button>
+        <button class="confirm-clear" type="submit" value="clear">开始新对话</button>
+      </div>
+    </form>
+  </dialog>
+  <noscript>请启用 JavaScript 后打开本地聊天。</noscript>
+</body>
+</html>

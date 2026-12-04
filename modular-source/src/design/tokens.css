@@ -1,0 +1,78 @@
+/* Cetvia · 深海夜蓝主题 Design Tokens
+   基调：深海军蓝背景 + 海水蓝玻璃卡片 + 浅色文字（2026-11-24 由米色纸风改来） */
+
+:root {
+  /* 底色与表面 */
+  --wc-bg: #08182b;                              /* 页面底（WebGL 海洋的兜底色） */
+  --wc-glass-a: 0.74;
+  --wc-glass-b: 0.80;
+  --wc-glass-rgb: 30 78 124;
+  --wc-glass-deep-rgb: 16 48 82;
+  --wc-glass-solid-rgb: 22 62 100;
+  --wc-glass-blur: 16px;
+  --wc-glass-filter: blur(var(--wc-glass-blur)) saturate(118%);
+  --wc-panel: linear-gradient(
+    160deg,
+    rgb(var(--wc-glass-rgb) / var(--wc-glass-a)),
+    rgb(var(--wc-glass-deep-rgb) / var(--wc-glass-b))
+  );                                             /* 卡片：海水蓝玻璃 */
+  --wc-panel-solid: rgb(var(--wc-glass-solid-rgb) / var(--wc-glass-a));
+  --wc-sidebar: linear-gradient(162deg, rgb(var(--wc-glass-solid-rgb) / var(--wc-glass-a)), rgb(var(--wc-glass-deep-rgb) / var(--wc-glass-b)));
+  --wc-warm: rgb(191 222 255 / 0.11);
+  --wc-line: rgb(166 202 235 / 0.23);
+  --wc-top-surface: rgb(var(--wc-glass-deep-rgb) / var(--wc-glass-a));
+  --wc-focus: #b6ddff;
+  --wc-text-shadow: 0 1px 3px rgb(4 13 23 / .7);
+
+  /* 文字 */
+  --wc-ink: #eaf3ff;                             /* 文字主 */
+  --wc-ink-2: #cce0f1;
+  --wc-muted: #aec8de;
+  --wc-muted-2: #a0bad1;
+
+  /* 强调蓝 */
+  --wc-accent: #6f9bd4;
+  --wc-accent-2: #7ba7dc;
+  --wc-accent-deep: #5f8fd0;
+
+  /* 语义色 */
+  --wc-ok: #63c46a;
+  --wc-warn: #e7a33e;
+  --wc-danger: #e2706b;
+
+  /* 圆角 */
+  --wc-radius-lg: 14px;
+  --wc-radius-md: 10px;
+  --wc-radius-sm: 8px;
+
+  /* 阴影（深底上用黑色阴影 + 内描边提亮） */
+  --wc-shadow: 0 1px 0 rgb(240 249 255 / 0.05) inset, 0 9px 24px rgb(3 12 22 / 0.23);
+  --wc-shadow-pop: 0 14px 48px rgba(0, 0, 0, 0.45);
+
+  /* 统一字号阶梯 */
+  --wc-font-xs: 11px;
+  --wc-font-sm: 12px;
+  --wc-font-md: 13.5px;
+  --wc-font-lg: 15px;
+  --wc-font-xl: 17px;
+  --wc-font-xxl: 20px;
+
+  /* 布局 */
+  --wc-sidebar-w: 224px;
+  --wc-content-gutter: clamp(16px, 2.5vw, 34px);
+}
+
+:root[data-surface-mode='transparent'] {
+  --wc-glass-filter: none;
+  --wc-panel: transparent;
+  --wc-panel-solid: transparent;
+  --wc-sidebar: transparent;
+  --wc-top-surface: transparent;
+  --wc-shadow: none;
+  --wc-text-shadow: 0 1px 2px #07131f, 0 0 8px #07131f;
+}
+
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--wc-focus);
+  outline-offset: 3px;
+}

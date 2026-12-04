@@ -1,0 +1,33 @@
+{
+  "name": "cetvia",
+  "version": "0.2.23",
+  "private": true,
+  "type": "module",
+  "description": "Cetvia",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build --configLoader runner",
+    "test": "npm run test:ui && npm run test:node",
+    "test:ui": "vitest run --configLoader runner",
+    "test:node": "node --test \"tests/*.test.cjs\" \"tests/*.test.mjs\" \"cetviabridge/*.test.mjs\" \"cetviabridge/starmap/*.test.mjs\"",
+    "test:launcher": "node --test tests/cetvia-launcher.test.cjs",
+    "preview": "vite preview",
+    "preapp:dev": "node scripts/build-cetvia-windows-desktop.mjs",
+    "app:dev": "electron .",
+    "dist": "node scripts/build-cetvia-0223.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "@vitejs/plugin-vue": "^5.2.4",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "pinia": "^3.0.1",
+    "typescript": "~5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.1",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0",
+    "vue-tsc": "^2.2.10"
+  }
+}

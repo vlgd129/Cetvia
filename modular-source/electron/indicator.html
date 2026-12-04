@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>see-now 指示器</title>
+<style>
+  /* 参数照抄 dsh-see-now 的 indicator.py：
+     四边光晕宽 26 逻辑像素，透明度 0 → 0.55（贴边）→ 0.18（35% 处）→ 0（内缘）
+     顶部状态条：距顶 17、高 38、圆角 19，背景 #171719 @ 0.86，描边白 @ 0.12
+     强调色圆点 + 「正在看屏幕」+ see_now */
+  html,body{margin:0;height:100%;background:transparent;overflow:hidden;
+    -webkit-user-select:none;user-select:none;pointer-events:none;
+    font-family:"Microsoft YaHei","Segoe UI",sans-serif;}
+  .edge{position:fixed;pointer-events:none}
+  .edge.t{left:0;top:0;right:0;height:26px;
+    background:linear-gradient(to bottom,
+      rgba(var(--accent), .55) 0%, rgba(var(--accent), .47) 17%,
+      rgba(var(--accent), .18) 42%, rgba(var(--accent), 0) 100%);}
+  .edge.b{left:0;bottom:0;right:0;height:26px;
+    background:linear-gradient(to top,
+      rgba(var(--accent), .55) 0%, rgba(var(--accent), .47) 17%,
+      rgba(var(--accent), .18) 42%, rgba(var(--accent), 0) 100%);}
+  .edge.l{left:0;top:0;bottom:0;width:26px;
+    background:linear-gradient(to right,
+      rgba(var(--accent), .55) 0%, rgba(var(--accent), .47) 17%,
+      rgba(var(--accent), .18) 42%, rgba(var(--accent), 0) 100%);}
+  .edge.r{right:0;top:0;bottom:0;width:26px;
+    background:linear-gradient(to left,
+      rgba(var(--accent), .55) 0%, rgba(var(--accent), .47) 17%,
+      rgba(var(--accent), .18) 42%, rgba(var(--accent), 0) 100%);}
+  .pill{
+    position:fixed;left:50%;top:17px;transform:translateX(-50%);
+    height:38px;border-radius:19px;display:flex;align-items:center;
+    padding:0 12px;gap:7px;background:rgba(23,23,25,.86);
+    border:1px solid rgba(255,255,255,.12);
+    box-shadow:0 2px 0 rgba(0,0,0,.35);
+    white-space:nowrap;
+  }
+  .dot{position:relative;width:7px;height:7px;border-radius:50%;
+    background:rgb(var(--accent));flex:0 0 auto;}
+  .dot::before{content:'';position:absolute;inset:-3.5px;border-radius:50%;
+    background:rgba(var(--accent), .22);}
+  .t{font-size:11px;font-weight:600;color:rgba(255,255,255,.95)}
+  .l{font-size:10px;color:rgba(255,255,255,.6)}
+</style>
+</head>
+<body style="--accent:61,174,233">
+  <div class="edge t"></div>
+  <div class="edge b"></div>
+  <div class="edge l"></div>
+  <div class="edge r"></div>
+  <div class="pill">
+    <span class="dot"></span>
+    <span class="t" id="title">DSH 正在看屏幕</span>
+    <span class="l">see_now</span>
+  </div>
+<script>
+  // 主进程可通过 executeJavaScript 改标题/强调色
+  window.__setIndicator = ({ title, accent }) => {
+    if (title) document.getElementById('title').textContent = title
+    if (Array.isArray(accent) && accent.length === 3) {
+      document.body.style.setProperty('--accent', accent.join(','))
+    }
+  }
+</script>
+</body>
+</html>

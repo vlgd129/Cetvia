@@ -1,0 +1,13 @@
+{
+  "id": "starmap",
+  "name": "记忆星图",
+  "description": "在星空中查看本机记忆。",
+  "icon": "✧",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "page",
+  "permissions": ["net:local"],
+  "entry": "main.mjs",
+  "ui": "page.html",
+  "actions": []
+}

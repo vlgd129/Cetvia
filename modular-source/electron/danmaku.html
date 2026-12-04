@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>伙伴 · 弹幕</title>
+<style>
+  /* 全屏透明、点击穿透；文字从右往左飘（照旧小窗的弹幕模式做的） */
+  html,body{margin:0;height:100%;background:transparent;overflow:hidden;
+    font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+    -webkit-user-select:none;user-select:none;pointer-events:none;}
+  #layer{position:fixed;inset:0;overflow:hidden}
+  .line{
+    position:absolute;left:100%;white-space:nowrap;
+    font-size:18px;font-weight:600;line-height:1.2;
+    color:#fff;
+    text-shadow:0 0 3px rgba(0,0,0,.9), 0 2px 6px rgba(0,0,0,.75), 0 0 12px rgba(0,0,0,.5);
+    will-change:transform;
+  }
+  .line.s1{color:#d8ecff}
+  .line.s2{color:#ffe7c2}
+  .line.s3{color:#d6ffe6}
+</style>
+</head>
+<body>
+<div id="layer"></div>
+<script>
+  const layer = document.getElementById('layer')
+  const LANES = 2                 // 照旧窗默认 2 条轨道
+  const SPEED = 220               // 像素/秒（旧窗 danmakuSpeed 默认 220）
+  const INSET = 90                // 距底部留白
+  let laneBusy = new Array(LANES).fill(0)
+
+  function laneY(i) {
+    const h = 46
+    const bottom = window.innerHeight - INSET
+    return bottom - (i + 1) * h
+  }
+
+  function push(text) {
+    if (!text) return
+    // 找一条空轨道；都忙就用最空的那条
+    let lane = 0
+    let best = Infinity
+    for (let i = 0; i < LANES; i += 1) {
+      if (laneBusy[i] < best) { best = laneBusy[i]; lane = i }
+    }
+    const el = document.createElement('div')
+    el.className = 'line s' + ((lane % 3) + 1)
+    el.textContent = text.length > 60 ? text.slice(0, 60) + '…' : text
+    el.style.top = laneY(lane) + 'px'
+    layer.appendChild(el)
+    const w = el.offsetWidth || 400
+    const total = window.innerWidth + w
+    const dur = Math.max(4000, (total / SPEED) * 1000)
+    laneBusy[lane] = Date.now() + dur * 0.55    // 半程内不重复用这条道
+    el.animate(
+      [{ transform: 'translateX(0)' }, { transform: `translateX(-${total}px)` }],
+      { duration: dur, easing: 'linear' },
+    ).onfinish = () => el.remove()
+  }
+
+  // 主进程推过来的
+  window.__danmaku = { push }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__danmaku.clear?.() })
+</script>
+</body>
+</html>

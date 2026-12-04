@@ -1,0 +1,34 @@
+{
+  "name": "whale-framework",
+  "version": "0.6.0-rc.10",
+  "private": true,
+  "type": "module",
+  "description": "小鲸独立框架：记忆迁移、OneBot 客户端、受控写操作与消息持久化",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "inspect": "node scripts/inspect-installation.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:channels": "node --test test/onebot-client.test.mjs test/onebot-loopback.test.mjs test/qq-upstream-events.test.mjs test/shadow-comparison.test.mjs test/inbox-capture.test.mjs test/private-history.test.mjs test/onebot-delivery.test.mjs test/private-reply-plan.test.mjs test/napcat-probe.test.mjs test/qq-assets.test.mjs test/qq-backend-probe.test.mjs test/qq-send-control.test.mjs test/qq-onebot-service.test.mjs test/qq-read-http.test.mjs test/qq-forward-websocket.test.mjs test/qq-reverse-websocket.test.mjs test/qq-http-event-report.test.mjs test/qq-gateway.test.mjs test/qq-inbox-journal.test.mjs test/qq-voice-transcription.test.mjs",
+    "observe:onebot": "node scripts/observe-onebot-shadow.mjs",
+    "inbox:onebot": "node scripts/capture-onebot-inbox.mjs",
+    "probe:napcat": "node scripts/probe-napcat.mjs",
+    "probe:qq": "node scripts/probe-qq-health.mjs",
+    "probe:qq-backend": "node scripts/probe-qq-backend.mjs",
+    "accept:qq": "node scripts/check-qq-acceptance.mjs",
+    "assets:qq": "node scripts/export-qq-assets.mjs",
+    "send:runner": "node scripts/qq-send-runner.mjs",
+    "gateway:qq": "node scripts/start-qq-read-http.mjs",
+    "build:bridge": "node scripts/build-bridge-overlay.mjs",
+    "build:release": "node scripts/build-qq-release.mjs",
+    "chat": "node scripts/start-chat.mjs",
+    "verify:deployment": "node scripts/verify-qq-deployment.mjs",
+    "verify:release": "node scripts/verify-qq-release.mjs",
+    "drill:qq-state": "node scripts/drill-qq-state.mjs",
+    "backup:qq-state": "node scripts/backup-qq-state.mjs"
+  },
+  "dependencies": {
+    "ws": "8.23.0"
+  }
+}

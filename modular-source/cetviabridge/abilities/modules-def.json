@@ -1,0 +1,208 @@
+[
+  {
+    "id": "chat",
+    "name": "说话与看消息",
+    "risk": "high",
+    "defaultEnabled": true,
+    "tools": [
+      "qq_send_message",
+      "qq_send_private_message",
+      "qq_send_group_message",
+      "qq_reply",
+      "qq_send_burst",
+      "qq_send_forward",
+      "qq_get_unread_messages",
+      "qq_get_recent_messages",
+      "qq_get_message_detail",
+      "qq_get_my_recent_messages",
+      "qq_get_forward_msg",
+      "qq_get_message_images",
+      "qq_get_group_history",
+      "qq_mark_read",
+      "qq_wait_for_messages",
+      "qq_send_poke"
+    ]
+  },
+  {
+    "id": "sticker",
+    "name": "表情包",
+    "risk": "low",
+    "defaultEnabled": true,
+    "tools": [
+      "qq_list_stickers",
+      "qq_send_sticker",
+      "qq_send_sticker_by_note",
+      "qq_collect_sticker",
+      "qq_import_sticker",
+      "qq_delete_sticker",
+      "qq_sticker_note",
+      "qq_set_sticker_remark",
+      "qq_get_sticker_image",
+      "qq_get_self_image",
+      "qq_emoji_like"
+    ]
+  },
+  {
+    "id": "voice",
+    "name": "语音",
+    "risk": "medium",
+    "defaultEnabled": true,
+    "tools": [
+      "qq_say",
+      "qq_say_panel",
+      "qq_send_voice",
+      "qq_list_voices"
+    ]
+  },
+  {
+    "id": "image",
+    "name": "发图片与镜头",
+    "risk": "medium",
+    "defaultEnabled": true,
+    "tools": [
+      "qq_send_image"
+    ]
+  },
+  {
+    "id": "music",
+    "name": "点歌",
+    "risk": "medium",
+    "tools": [
+      "qq_send_music"
+    ]
+  },
+  {
+    "id": "douyin",
+    "name": "刷抖音",
+    "risk": "high",
+    "defaultEnabled": true,
+    "tools": [
+      "dy_feed",
+      "dy_view",
+      "dy_comments",
+      "dy_comment_draft",
+      "dy_comment_post",
+      "dy_learn",
+      "dy_dm_reply",
+      "dy_login"
+    ]
+  },
+  {
+    "id": "bili_read",
+    "name": "看 B 站",
+    "risk": "low",
+    "defaultEnabled": true,
+    "tools": [
+      "bili_search",
+      "bili_video",
+      "bili_watch",
+      "bili_audio",
+      "bili_comments",
+      "bili_feed",
+      "bili_diary",
+      "bili_dynamic_comments"
+    ]
+  },
+  {
+    "id": "bili_write",
+    "name": "B 站发言",
+    "risk": "high",
+    "defaultEnabled": true,
+    "tools": [
+      "bili_comment_draft",
+      "bili_comment_drop",
+      "bili_comment_post",
+      "bili_dynamic_draft",
+      "bili_dynamic_write",
+      "bili_dynamic_post",
+      "bili_reply_comment",
+      "bili_reply_video_comment"
+    ]
+  },
+  {
+    "id": "pc",
+    "name": "用主人电脑",
+    "risk": "high",
+    "defaultEnabled": true,
+    "tools": [
+      "pc_browse",
+      "pc_control",
+      "pc_listen",
+      "pc_open_url",
+      "pc_screenshot",
+      "pc_shell",
+      "pc_watch"
+    ]
+  },
+  {
+    "id": "memory",
+    "name": "记忆与日记",
+    "risk": "high",
+    "defaultEnabled": true,
+    "tools": [
+      "qq_memory_read",
+      "qq_memory_query",
+      "qq_memory_append",
+      "qq_memory_remove",
+      "qq_memory_clear",
+      "qq_memory_note",
+      "qq_starmap",
+      "diary_add",
+      "pending_note",
+      "set_moment"
+    ]
+  },
+  {
+    "id": "persona",
+    "name": "心情与人设",
+    "risk": "medium",
+    "defaultEnabled": true,
+    "tools": [
+      "qq_feel",
+      "qq_learn",
+      "qq_entity_judge",
+      "qq_social_state"
+    ]
+  },
+  {
+    "id": "media",
+    "name": "看视频听声音",
+    "risk": "medium",
+    "defaultEnabled": true,
+    "tools": [
+      "gemini_see",
+      "video_save"
+    ]
+  },
+  {
+    "id": "draw",
+    "name": "画画",
+    "risk": "low",
+    "defaultEnabled": true,
+    "tools": [
+      "draw_picture"
+    ]
+  },
+  {
+    "id": "admin",
+    "name": "群好友与自检",
+    "risk": "medium",
+    "defaultEnabled": true,
+    "tools": [
+      "qq_list_groups",
+      "qq_list_friends",
+      "qq_get_active_members",
+      "qq_get_group_members",
+      "qq_get_prompt",
+      "qq_status",
+      "qq_self_stats",
+      "qq_costs",
+      "qq_set_nickname",
+      "qq_set_wake_config",
+      "qq_report_feedback",
+      "qq_slang_query",
+      "qq_slang_submit",
+      "qq_ask_computer"
+    ]
+  }
+]

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>便签</title>
+<style>
+  :root{color-scheme:dark;font:15px/1.65 "Microsoft YaHei UI",sans-serif;color:#e9edf5}
+  *{box-sizing:border-box}body{margin:0;padding:12px}textarea{display:block;width:100%;min-height:170px;padding:14px;color:inherit;background:#161d2ddd;border:1px solid #818fa859;border-radius:10px;resize:vertical;font:inherit}
+  .controls{margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}button{font:inherit;cursor:pointer;padding:5px 14px;border-radius:8px;border:1px solid #a8b5ce69;background:#20283a;color:#fff}button:focus-visible,textarea:focus-visible{outline:2px solid #a9ccff}button:disabled{opacity:.6}output{font-size:13px;color:#bdd1ec}
+</style>
+<textarea id="note" aria-label="便签内容" placeholder="写点什么……" maxlength="32000"></textarea>
+<div class="controls"><button id="load">读取便签</button><button id="save">保存</button><output aria-live="polite" id="status"></output></div>
+<script>
+  const note = document.querySelector('#note'), status = document.querySelector('#status')
+  const buttons = [...document.querySelectorAll('button')]
+  let pending
+  function setBusy(value) { buttons.forEach(button => { button.disabled = value }) }
+  function call(action, args) {
+    const requestId = String(Date.now()) + '-' + Math.random().toString(36).slice(2)
+    setBusy(true)
+    status.textContent = '等待确认…'
+    pending = { requestId, action, timer: setTimeout(() => { pending = null; setBusy(false); status.textContent = '未收到响应，可再次尝试。' }, 60000) }
+    parent.postMessage({ type: 'cetvia:module-action', requestId, action, args }, '*')
+  }
+  document.querySelector('#load').onclick = () => call('read', {})
+  document.querySelector('#save').onclick = () => call('save', {text: note.value})
+  addEventListener('message', event => {
+    const reply = event.data
+    if (event.source !== parent || reply?.type !== 'cetvia:module-result' || !pending || reply.requestId !== pending.requestId) return
+    const action = pending.action
+    clearTimeout(pending.timer); pending = null; setBusy(false)
+    if (!reply.ok) return void (status.textContent = reply.error?.message || '操作失败')
+    if (action === 'read') note.value = reply.data?.text || ''
+    status.textContent = action === 'read' ? '已读取' : '已保存'
+  })
+</script></html>

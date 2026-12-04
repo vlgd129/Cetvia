@@ -1,0 +1,11 @@
+node_modules/
+dist/
+release/
+/local/
+/.test-temp/
+*.log
+*.tsbuildinfo
+.DS_Store
+.vite/
+coverage/
+/tools/windows-desktop.exe
