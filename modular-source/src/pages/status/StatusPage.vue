@@ -9,6 +9,7 @@ import AppToggle from '@/components/AppToggle.vue'
 import FieldRow from '@/components/FieldRow.vue'
 import CetviaProfileAvatar from '@/components/CetviaProfileAvatar.vue'
 import { useProfileStore } from '@/stores/profile'
+import { qqEnabled } from '@/stores/qqIntegration'
 
 const status = useStatusStore()
 const profile = useProfileStore()
@@ -51,7 +52,7 @@ const modeText = computed(() => {
 const cards = computed<Array<[string, string]>>(() => [
   ['桥接', conn.value ? '在线' : '离线'],
   ['DSH', conn.value && conn.value.dshReady ? '就绪' : '未就绪'],
-  ['SnowLuma', snowText.value],
+  ...(qqEnabled.value ? [['SnowLuma', snowText.value] as [string, string]] : []),
   ['模式', status.silent ? '静默（只听不回）' : '正常（会说话）'],
   ['累', String((conn.value && conn.value.body ? conn.value.body.fatigue : 0)) + '/100'],
   ['睡眠债', String((conn.value && conn.value.body ? conn.value.body.debtHours : 0)) + ' 小时'],
@@ -167,7 +168,7 @@ function openWebui() {
 }
 
 async function reconnect() {
-  if (!window.confirm('重连会让桥接重启（QQ 断十几秒），确定？')) return
+  if (!window.confirm('重连会让桥接服务短暂中断，确定？')) return
   try {
     await panelRestart()
     status.expire()
@@ -203,7 +204,7 @@ async function toggleSilent(next: boolean) {
           <div class="muted">当下「{{ moodWord }}」</div>
         </div>
         <div class="hero-side">
-          <div class="hero-status">
+          <div v-if="qqEnabled" class="hero-status">
             <span class="dot" :class="status.snowConnected ? 'ok' : 'off'"></span>
             {{ status.snowConnected ? 'QQ 在线' : 'QQ 未连接' }}
           </div>
@@ -256,23 +257,23 @@ async function toggleSilent(next: boolean) {
       </AppCard>
 
       <!-- 控制 -->
-      <AppCard title="控制" hint="唤醒她 · 网关 · 模式">
+      <AppCard title="控制">
         <FieldRow label="唤醒她" hint="不等消息，直接让她醒来说话">
           <button class="btn primary" type="button" @click="wake">唤醒{{ profile.displayName }}</button>
         </FieldRow>
-        <FieldRow label="SnowLuma 网关" :hint="snowText + (snow && snow.webuiPort ? ' · WebUI ' + snow.webuiPort : '')">
+        <FieldRow v-if="qqEnabled" label="SnowLuma 网关" :hint="snowText + (snow && snow.webuiPort ? ' · WebUI ' + snow.webuiPort : '')">
           <button class="btn" type="button" :disabled="!!snowBusy" @click="snowAct('start')">启动</button>
           <button class="btn" type="button" :disabled="!!snowBusy" @click="snowAct('restart')">重启</button>
           <button class="btn" type="button" :disabled="!!snowBusy" @click="snowAct('stop')">停止</button>
           <button class="btn" type="button" :disabled="!(snow && snow.webuiPort)" @click="openWebui">登录 / 管理</button>
         </FieldRow>
-        <div class="row-note">
+        <div v-if="qqEnabled" class="row-note">
           登录态保存在 SnowLuma（data 目录）里，正常重启不用扫码；没上线时点上面「登录 / 管理」，在它自己的网页里扫一次即可。
         </div>
         <FieldRow label="重新连接" hint="桥接重启，看门狗 2 分钟内拉回来">
           <button class="btn" type="button" @click="reconnect">重连桥接</button>
         </FieldRow>
-        <FieldRow label="静默模式" hint="开启后她只看不回，不会往 QQ 发任何消息">
+        <FieldRow v-if="qqEnabled" label="静默模式" hint="开启后她只看不回，不会往 QQ 发任何消息">
           <AppToggle :model-value="status.silent" @update:model-value="toggleSilent" />
         </FieldRow>
       </AppCard>

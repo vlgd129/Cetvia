@@ -14,7 +14,7 @@ const cooldownMs = 10 * 60 * 1000
 const account = /^[1-9]\d{0,15}$/
 const oneBotToken = /^[\x21-\x7e]{1,512}$/
 const existingBridgeNotice = '当前聊天使用现有桥接。请先在主连接配置中切换聊天模式，再启用内置桥接。'
-const snowlumaDownloadUrl = 'https://github.com/SnowLuma/SnowLuma/releases'
+const snowlumaDownloadUrl = 'https://github.com/SnowLuma'
 const execute = promisify(execFile)
 
 function plainDirectory(directory) {
@@ -177,7 +177,7 @@ async function readHealth(port) {
   } catch { return null }
 }
 
-function createCetviaQqManager({ packageRoot, local, probe, externalAccess, clock = Date.now,
+function createCetviaQqManager({ packageRoot, local, probe, externalAccess, isEnabled = () => true, clock = Date.now,
   spawnBridge = createNodeChild, portInUse = openPort, health = readHealth,
   spawnSnowluma = createNodeChild, spawnQq = spawn, listQq = qqProcesses, stopQq = terminateOwnedQq,
   snowFetch = fetch, wait = sleep, snowTimeoutMs = 30000,
@@ -197,6 +197,7 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
   let snowPhase = 'idle'
   let injectionConfirmed = false
   let operation
+  let suspension
   let shuttingDown = false
   let message = null
   let showModeNotice = false
@@ -270,7 +271,7 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
   async function waitUntil(check) {
     const deadline = Date.now() + snowTimeoutMs
     do {
-      if (shuttingDown || settings().mode !== 'bundled') return false
+      if (shuttingDown || !isEnabled() || settings().mode !== 'bundled') return false
       if (await check()) return true
       await wait(200)
     } while (Date.now() < deadline)
@@ -289,6 +290,7 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
     }
     try {
       const alreadyListening = await portInUse(5099)
+      if (!isEnabled() || shuttingDown) return false
       if (!alreadyListening && !snowOwned) {
         snowPhase = 'starting'
         createOwnDirectory(snowData)
@@ -320,6 +322,7 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
         try { assertFile(cfg.qqExecutable) } catch { throw Error('SNOWLUMA_QQ_NOT_FOUND') }
         // A second query closes the usual double-click / other-launcher race.
         current = await captureOwnedQq()
+        if (!isEnabled() || shuttingDown) return false
         if (!current.length) {
           snowPhase = 'starting-qq'
           const child = spawnQq(cfg.qqExecutable, [], { cwd: path.dirname(cfg.qqExecutable), windowsHide: true, stdio: 'ignore' })
@@ -335,6 +338,7 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
         processes = Array.isArray(result.list) ? result.list.filter(row => Number.isInteger(row?.pid) && running.has(row.pid)) : []
         return processes.length > 0
       })) throw Error('SNOWLUMA_QQ_NOT_FOUND')
+      if (!isEnabled() || shuttingDown) return false
       const bot = config().messaging?.botQQ
       const matching = bot ? processes.filter(row => String(row.uin ?? row.account?.uin ?? '') === bot) : []
       const candidates = matching.length ? matching : processes.filter(row => row.injected === true)
@@ -362,6 +366,7 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
       message = 'SnowLuma 已确认注入，3000/3001 已就绪。QQ 登录态以实时状态为准。'
       return true
     } catch (error) {
+      if (!isEnabled() || shuttingDown) return false
       snowPhase = 'attention'
       message = snowErrors[error?.message] ?? 'SnowLuma 连接未完成，请打开设置检查服务和进程注入。'
       saveLocalJson(snowSettingsFile, { ...cfg, cooldownUntil: clock() + cooldownMs })
@@ -405,6 +410,7 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
   }
 
   async function status() {
+    if (!isEnabled()) return null
     const saved = settings()
     const { mode } = saved
     if (mode === 'external') {
@@ -452,7 +458,7 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
 
   function run(action) {
     if (operation || shuttingDown) return status()
-    operation = Promise.resolve().then(action).catch(() => { message = '无法读取或更新内置桥接配置。' })
+    operation = Promise.resolve().then(() => isEnabled() && action()).catch(() => { message = '无法读取或更新内置桥接配置。' })
       .finally(() => { operation = undefined })
     return operation.then(status)
   }
@@ -466,8 +472,9 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
       const { port } = cfg
       if (!allowedPort(port)) { message = '此端口不可用于内置桥接，请另选端口。'; return }
       if (await portInUse(port)) { message = '端口 ' + port + ' 已被其他服务占用，请选一个空闲端口。'; return }
+      if (!isEnabled() || shuttingDown) return
       if (cfg.messaging?.provider === 'snowluma' && !await ensureSnowluma()) return
-      if (shuttingDown || settings().mode !== 'bundled') return
+      if (shuttingDown || !isEnabled() || settings().mode !== 'bundled') return
       try { assertFile(entry); assertFile(executable) } catch { message = '整合包中的 cetviabridge 文件不可用，请检查解压目录。'; return }
       if (!cfg.consoleToken) saveLocalJson(configFile, { ...cfg, consoleToken: randomBytes(32).toString('base64url') })
       message = null
@@ -497,13 +504,13 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
         try {
           target.ready = await failAfter(Promise.race([ready.promise, target.exited.then(() => false)]), 8000, false)
         } finally { child.off('message', onMessage) }
-        if (shuttingDown) return
+        if (shuttingDown || !isEnabled()) return
         const healthy = owned === target && target.ready && await health(port)
-        if (shuttingDown) return
+        if (shuttingDown || !isEnabled()) return
         if (healthy && owned === target) { note('started'); return }
         await stopOwned(target)
       }
-      if (shuttingDown) return
+      if (shuttingDown || !isEnabled()) return
       const latest = settings()
       if (latest.mode !== 'bundled') return
       saveLocalJson(settingsFile, { ...latest, cooldownUntil: clock() + cooldownMs })
@@ -513,7 +520,7 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
   }
 
   function settingsView() {
-    if (settings().mode !== 'bundled') return null
+    if (!isEnabled() || settings().mode !== 'bundled') return null
     const cfg = config()
     return { ownerQQ: cfg.ownerQQ ?? '', botQQ: cfg.messaging?.botQQ ?? '', whitelist: cfg.allow?.private ?? cfg.whitelist ?? [],
       dshBaseUrl: cfg.dsh?.baseUrl ?? '', provider: cfg.messaging?.provider ?? 'onebot',
@@ -552,11 +559,20 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
     })
   }
 
+  function suspend() {
+    suspension ??= (async () => {
+      const [bridgeStopped] = await Promise.all([stopOwned(), operation])
+      const snowStopped = await stopSnowOwned()
+      return bridgeStopped && snowStopped
+    })().finally(() => { suspension = undefined })
+    return suspension
+  }
+
   return {
     initialize: () => settings().existingBridge ? null : config(),
     settingsView,
     configure,
-    snowlumaSettings: snowView,
+    snowlumaSettings: () => isEnabled() ? snowView() : null,
     snowlumaConfigure: input => run(() => {
       if (settings().mode !== 'bundled') return
       const { snowlumaDir, qqExecutable, webuiPassword = '', clearPassword = false } = input ?? {}
@@ -583,7 +599,7 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
       message = stopped ? 'Cetvia 启动的 SnowLuma 和 QQ 已停止。' : '部分自建进程尚未退出，请稍后重试。'
     }),
     async tool(name, args) {
-      if (settings().mode !== 'bundled' || !owned?.ready || typeof name !== 'string' ||
+      if (!isEnabled() || settings().mode !== 'bundled' || !owned?.ready || typeof name !== 'string' ||
           !/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(name) || !args || typeof args !== 'object' || Array.isArray(args)) {
         return { ok: false, error: 'CETVIA_QQ_TOOLS_DISABLED' }
       }
@@ -624,13 +640,12 @@ function createCetviaQqManager({ packageRoot, local, probe, externalAccess, cloc
       saveLocalJson(configFile, { ...config(), port })
       message = null
     }),
-    async close() {
+    suspend,
+    close() {
       shuttingDown = true
-      const [bridgeStopped] = await Promise.all([stopOwned(), operation])
-      const snowStopped = await stopSnowOwned()
-      return bridgeStopped && snowStopped
+      return suspend()
     },
   }
 }
 
-module.exports = { createCetviaQqManager, readLocalJson, allowedPort }
+module.exports = { createCetviaQqManager, readLocalJson, saveLocalJson, allowedPort }

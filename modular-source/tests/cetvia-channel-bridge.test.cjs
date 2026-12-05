@@ -57,6 +57,34 @@ function fixture(t, { bundled = false } = {}) {
 
 function failure(code) { return Object.assign(new Error('fetch failed'), { cause: { code } }) }
 
+test('turning off QQ removes gateway probes and repair from a selected chat bridge', async t => {
+  const f = fixture(t)
+  const adapter = createChannelBridge({ ...f.env, qqEnabled: () => false })
+  const state = await adapter.inspect()
+  assert.equal(state.bridge.state, 'ok')
+  assert.equal(state.dsh.state, 'ok')
+  assert.equal(state.gateway, null)
+  assert.equal(await adapter.startGateway(), false)
+  assert.deepEqual(f.calls.map(c => c.route), ['/api/status'])
+})
+
+test('disabled bundled integrations can check pairing without starting or visiting any QQ service', async t => {
+  const f = fixture(t, { bundled: true })
+  const adapter = createChannelBridge({ ...f.env, qqEnabled: () => false })
+  const { createChannelConnection } = require('../electron/cetvia-channel-connection.cjs')
+  const connection = createChannelConnection({ bridge: adapter, pairing: { async inspect(ids) {
+    assert.deepEqual(ids, ['one', 'two'])
+    return { state: 'ready', allowed: 2, total: 2 }
+  } } })
+  const result = await connection.execute('connect')
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.checks.map(item => item.id), ['pairing'])
+  assert.equal(await adapter.startBridge(), false)
+  assert.equal(await adapter.startGateway(), false)
+  assert.deepEqual(f.calls, [])
+  assert.equal(f.starts(), 0)
+})
+
 test('checks live gateway status and deduplicated active sessions without starting anything', async t => {
   const f = fixture(t)
   const check = await f.adapter.inspect()

@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import CetviaProfileAvatar from './CetviaProfileAvatar.vue'
 import { useProfileStore } from '@/stores/profile'
+import { isQqPage, qqEnabled } from '@/stores/qqIntegration'
+import { cetvia } from '@/cetvia'
 
 interface NavItem {
   to: string
@@ -29,7 +32,7 @@ const groups: NavGroup[] = [
     items: [
       { to: '/status', icon: '◉', label: '状态' },
       // 旧面板「登录管理」= SnowLuma 登录 / 管理视图；控制台自己的令牌门禁仍只在 /login
-      { to: '/snowluma', icon: '⌑', label: '登录管理' },
+      { to: '/snowluma', icon: '⌑', label: 'SnowLuma 管理' },
       { to: '/persona', icon: '◇', label: '人格卡' },
       // 看屏幕：原来那个独立小窗收进控制台（球已删）
       { to: '/see', icon: '◎', label: '看屏幕' },
@@ -66,6 +69,10 @@ const groups: NavGroup[] = [
 const router = useRouter()
 const auth = useAuthStore()
 const profile = useProfileStore()
+const visibleGroups = computed(() => groups.map(group => ({
+  ...group, items: group.items.filter(item =>
+    qqEnabled.value || !isQqPage(item.to, Boolean(cetvia?.workspaceRead && !auth.loggedIn))),
+})))
 
 function logout() {
   if (!window.confirm('清除本机保存的访问令牌，回到登录页？')) return
@@ -84,7 +91,7 @@ function logout() {
       </div>
     </div>
     <nav class="nav" aria-label="主导航">
-      <template v-for="g in groups" :key="g.name">
+      <template v-for="g in visibleGroups" :key="g.name">
         <div class="grp">{{ g.name }}</div>
         <router-link v-for="it in g.items" :key="it.to" class="nav-item" :to="it.to">
           <span class="ico" aria-hidden="true">{{ it.icon }}</span>{{ it.label }}

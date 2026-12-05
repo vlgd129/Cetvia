@@ -7,6 +7,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { registerProviderTools } from './provider-tools.mjs';
 import { registerCetviaAbilities } from './extension-tools.mjs';
+import integration from '../qq-integration.cjs';
 
 const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
 const assets = fileURLToPath(new URL('./assets/', import.meta.url));
@@ -32,12 +33,13 @@ if (settings.mode !== 'existing-bridge' || typeof config !== 'string' || !path.i
 const bridgeRoot = path.dirname(config);
 const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
 const server = new McpServer({ name: 'snowluma-safe', version: '0.2.23' });
-registerProviderTools(server, z, {
+const refreshQqIntegration = registerProviderTools(server, z, {
   ROOT: bridgeRoot,
   assets,
   auditFile: path.join(bridgeRoot, 'state', 'module-blocks.jsonl'),
   profile: path.join(dshHome, 'douyin-profile'),
   workspace: path.join(local, 'abilities', 'workspace'),
+  qqIntegrationEnabled: () => integration.readQqIntegration(local),
   readConfig: () => {
     const value = readConfig(path.resolve(config), 1024 * 1024);
     return { ...value, consolePort: Number(origin.port || 80) };
@@ -47,4 +49,11 @@ registerProviderTools(server, z, {
 const extensions = registerCetviaAbilities(server, z);
 await server.connect(new StdioServerTransport());
 void extensions.refresh().catch(() => {});
-server.server.onclose = extensions.watch();
+const stopExtensions = extensions.watch();
+const integrationFile = path.join(local, 'qq-integration.json');
+fs.watchFile(integrationFile, { persistent: false, interval: 350 }, refreshQqIntegration);
+refreshQqIntegration();
+server.server.onclose = () => {
+  fs.unwatchFile(integrationFile, refreshQqIntegration);
+  stopExtensions();
+};

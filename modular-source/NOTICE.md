@@ -4,9 +4,11 @@
 
 `cetviabridge/cetviabridge.mjs` 来自 Cetvia 项目，通过 OneBot v11 与用户自行安装和运行的 QQ 协议端通信。桥接的运行配置保存在安装目录的 `local/cetviabridge/config.json`。组件来源和连接方式见 `docs/安装与升级.md`。
 
-SnowLuma 由 SnowLumaDevs 开发，适用其源码许可及发行版 EULA。Cetvia 发行包独立于 SnowLuma 的发行包。 [SnowLuma EULA](https://raw.githubusercontent.com/SnowLuma/SnowLuma/v2.2.1/EULA.md)
+「QQ 接入」的开关、管理界面和桥接适配由 Cetvia 维护。Cetvia 贡献者编写的代码按 MIT 许可发布。能力目录另保留 Derpyu520 和 qq-bridge / QSH 贡献者的 MIT 版权声明。[Cetvia 许可](LICENSE) · [能力目录许可](cetviabridge/abilities/LICENSE)
 
-SnowLuma 版权归 SnowLumaDevs。本项目的这项集成用于非商业用途。把 SnowLuma 随 Cetvia 分发或作为第三方包自动部署，需要权利人的事先书面授权。当前交付没有此项书面授权，因此不包含 SnowLuma 原厂文件；界面提供官方发布页和自行安装引导。用户可在本机自行安装到 `snowluma/`，或填写 `snowlumaDir` 外部目录。该本机接入能力不代表取得再分发授权。
+**SnowLuma 是 SnowLumaDevs 独立开发的闭源软件，版权归 SnowLumaDevs。** 该软件适用其权利人为所用版本提供的最终用户许可协议（EULA）。用户自行取得并安装原厂程序，再在 Cetvia 中指定本机目录。本项目对 SnowLuma 的集成用于非商业用途。随第三方安装包分发或自动部署其专有组件，需要权利人事先书面授权。[SnowLuma 作者主页](https://github.com/SnowLuma) · [本机接入说明](docs/SnowLuma自行安装.md)
+
+QQ 产品及相关标识归腾讯。Cetvia 独立维护这项第三方接入，使用 QQ、SnowLuma 等名称仅用于标明兼容的产品。
 
 ## 随包第三方组件
 

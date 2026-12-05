@@ -14,7 +14,7 @@ function shell(component: typeof AppSidebar | typeof LoginPage) {
     '/qq': 'QQ 连接',
     '/about': '关于 Cetvia',
     '/status': '状态',
-    '/snowluma': '登录管理',
+    '/snowluma': 'SnowLuma 管理',
     '/persona': '人格卡',
     '/see': '看屏幕',
     '/starmap': '记忆星图',

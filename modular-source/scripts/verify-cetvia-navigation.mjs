@@ -108,6 +108,12 @@ try {
       startCapture:()=>count('startCapture'),stopCapture:()=>{},frame:async()=>null
     };
     window.cetvia = {
+      profileRead: async () => ({ok:true,profile:{name:'测试伙伴'},roleName:'test-role',revision:'fixture'}),
+      integrationQqStatus: async () => ({enabled: localStorage.getItem('fixture-qq') === 'on'}),
+      integrationQqSetEnabled: async enabled => {
+        localStorage.setItem('fixture-qq', enabled ? 'on' : 'off');
+        return {enabled};
+      },
       consoleAccess: async () => ({ok:true,origin:${JSON.stringify(origin)},token:'synthetic-navigation-token',source:'local'}),
       openChat:async()=>{count('openChat');return {ok:true}},chatBounds:()=>{},hideChat:()=>{},
       about:async()=>{count('about');return {version:'navigation-test',status:'NotApplicable',publisher:null,thumbprint:null,selfIssued:false}},
@@ -133,6 +139,27 @@ try {
     })()`);
     return elapsed;
   };
+  const qqLinks = "document.querySelectorAll('.side a[href=\"#/qq\"], .side a[href=\"#/accounts\"], .side a[href=\"#/snowluma\"]').length";
+  const toggle = "document.querySelector('button[aria-label=\"启用 QQ 接入\"]')";
+  assert.equal(await run(qqLinks), 0);
+  for (const route of ['/qq', '/snowluma', '/accounts']) {
+    await navigate('/chat');
+    await run('location.hash=' + JSON.stringify(route));
+    await until(() => run("location.hash === '#/funcs' && !!" + toggle + " && !" + toggle + ".disabled"), 'Disabled deep link: ' + route);
+  }
+  assert.equal(await run('window.navigationFixture.calls.qqStatus || 0'), 0);
+  await run(toggle + '.click()');
+  await until(() => run(qqLinks + ' > 0'), 'Enable QQ integration');
+  await navigate('/qq');
+  await navigate('/funcs');
+  await until(() => run('!' + toggle + '.disabled'), 'Ready to disable QQ');
+  await run(toggle + '.click()');
+  await until(() => run(qqLinks + ' === 0'), 'Disable QQ integration');
+  await call('Page.reload');
+  await until(() => run("!!" + toggle + " && !" + toggle + ".disabled"), 'Reload integration setting');
+  assert.equal(await run(toggle + ".getAttribute('aria-pressed')"), 'false');
+  await run(toggle + '.click()');
+  await until(() => run(qqLinks + ' > 0'), 'Re-enable QQ integration');
   const routes = ['/status', '/memories', '/diary', '/letters', '/persona', '/params', '/accounts', '/funcs', '/maint', '/qq', '/local-memory', '/about', '/chat'];
   for (const route of routes) await navigate(route);
   const localStar = async () => run(`(async()=>{

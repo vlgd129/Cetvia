@@ -124,6 +124,26 @@ test('valid owner and authenticated DSH readiness are reported from only approve
   assert.doesNotMatch(redisplay(data), /mock|713911|private-nick/);
 });
 
+test('a managed bridge with QQ disabled skips OneBot, excludes QQ actions, and serves local tools', async t => {
+  let probes = 0;
+  const config = { ...blank, ownerQQ: accountId, consoleToken: token, messaging: { botQQ: '713912', toolsEnabled: true } };
+  const bridge = await fixture(t, { config, qqIntegrationEnabled: () => false, fetchImpl() { probes++; } });
+  const headers = { 'x-console-token': token, 'content-type': 'application/json' };
+  const status = await (await fetchLocal(address(bridge, connection), { headers })).json();
+  assert.equal(status.qqIntegrationEnabled, false);
+  assert.equal(status.oneBotStatus, 'disabled');
+  const toolUrl = address(bridge, '/api/cetvia/tools');
+  const listed = await (await fetchLocal(toolUrl, { headers })).json();
+  assert.deepEqual(listed.qq, {});
+  assert.ok(!listed.library.includes('getReceipt'));
+  assert.ok(listed.local.diary);
+  const call = async name => (await fetchLocal(toolUrl, { method: 'POST', headers, body: JSON.stringify({ name, args: {} }) })).json();
+  assert.equal((await call('getFriends')).error, 'CETVIA_QQ_TOOLS_DISABLED');
+  assert.equal((await call('stopSending')).error, 'CETVIA_QQ_TOOLS_DISABLED');
+  assert.equal((await call('selfCheck')).result.qqIntegrationEnabled, false);
+  assert.equal(probes, 0);
+});
+
 test('different QQ account and invalid DSH receipt fail closed without reading other files', async t => {
   const cwd = await scratch(t);
   const local = path.join(cwd, 'local');

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { z as defaultZod } from 'zod';
 import { qqActionDefinitions } from '../qq-actions.mjs';
+import integration from '../qq-integration.cjs';
 import { registerProviderTools } from './provider-tools.mjs';
 
 const assets = fileURLToPath(new URL('./assets/', import.meta.url));
@@ -33,6 +34,7 @@ export const qqNames = {
 };
 
 function qqConfig(local) {
+  if (!integration.readQqIntegration(local)) return null;
   const file = path.join(local, 'cetviabridge', 'config.json');
   try {
     const stat = fs.lstatSync(file);
@@ -98,7 +100,7 @@ export function createNativeProviderTools(local, z = defaultZod, fetchImpl = fet
       description, parameters, available: () => qqConfig(local) !== null,
       async execute(args, signal) {
         const config = qqConfig(local);
-        if (!config) throw Error('请先在 Cetvia 连接 QQ 并启用工具调用。');
+        if (!config) throw Error('请先在 Cetvia 的功能页开启 QQ 接入，再连接 QQ 并启用工具调用。');
         const response = await fetchImpl('http://127.0.0.1:' + config.port + '/api/cetvia/tools', {
           method: 'POST', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
           headers: { 'x-console-token': config.consoleToken, 'content-type': 'application/json' },

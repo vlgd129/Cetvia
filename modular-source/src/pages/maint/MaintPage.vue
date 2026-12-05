@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onDeactivated, reactive, ref } from 'vue'
 import { usePanelActivation } from '@/api/panelReads'
+import { qqEnabled } from '@/stores/qqIntegration'
 import {
   panelBackup,
   panelConn,
@@ -47,7 +48,7 @@ const actionLabels: Record<Action, string> = {
 }
 const confirmations = {
   backup: { message: '将配置与人格卡保存到桥接的备份目录。', label: '确认备份' },
-  restart: { message: '重启时，QQ 连接会暂时中断。', label: '确认重启' },
+  restart: { message: '重启时，桥接连接会暂时中断。', label: '确认重启' },
 }
 const bridgeRecoveryTimeout = 150_000 // Existing bridge watchdog checks every two minutes.
 
@@ -282,7 +283,7 @@ onDeactivated(() => {
         <button class="btn" type="button" :disabled="loadingLogs || !!busy || !!pending" @click="loadLogs">刷新日志</button>
         <button class="btn" type="button" :disabled="!!busy || !!pending" @click="run('health')">重新体检</button>
         <button class="btn" type="button" :disabled="!!busy || !!pending" @click="ask('backup', $event)">备份配置与人格卡</button>
-        <button class="btn" type="button" :disabled="!!busy || !!pending" @click="run('snow')">拉起 SnowLuma</button>
+        <button v-if="qqEnabled" class="btn" type="button" :disabled="!!busy || !!pending" @click="run('snow')">拉起 SnowLuma</button>
         <button class="btn danger" type="button" :disabled="!!busy || !!pending" @click="ask('restart', $event)">重启桥接</button>
       </div>
       <div v-if="pending" class="confirm-action" role="group" :aria-label="confirmations[pending].label"

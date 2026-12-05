@@ -20,16 +20,27 @@ import { SENSITIVE_RE } from './sensitive.js';
 import { serializeModelData } from './qq-model-view.js';
 import { createOneBotHttpTransport } from './adapter/onebot-http.js';
 import { wrapAbilityHandler } from './module-abilities.mjs';
+import toolGroups from './modules-map.json' with { type: 'json' };
 import { readDouyinInbox } from './assets/helpers/douyin-inbox.mjs';
 import {
   connectDouyinDevTools, douyinCommentsState, douyinFeedState, douyinPageIssue, douyinPageLocationGuard,
   douyinVideoState, douyinVideoUrl, localDouyinDebuggerUrl, resolveDouyinVideo, seekDouyinVideo
 } from './douyin-read.mjs';
 
+// Several legacy qq_* names refer to desktop chat, memory, or the local media library.
+export function requiresQqIntegration(name) {
+  if (['chat', 'image', 'music'].includes(toolGroups[name])) return true;
+  if (toolGroups[name] === 'sticker') return name !== 'qq_get_self_image';
+  return ['qq_status', 'qq_list_friends', 'qq_list_groups', 'qq_get_active_members', 'qq_get_group_members',
+    'qq_set_nickname', 'qq_set_wake_config', 'qq_social_state', 'qq_slang_query', 'qq_slang_submit',
+    'qq_say', 'qq_send_voice'].includes(name);
+}
+
 export function registerProviderTools(server, z, {
   ROOT, localOwner, readConfig, auditFile, assets = ROOT, workspace = path.join(ROOT, 'workspace'),
-  profile = path.join(ROOT, 'douyin-profile'), voiceConfig, registerAll = false,
+  profile = path.join(ROOT, 'douyin-profile'), voiceConfig, registerAll = false, qqIntegrationEnabled,
 }) {
+const qqTools = [];
 const stateDirectory = path.join(ROOT, 'state');
 const helpers = path.join(assets, 'helpers');
 const helperEnv = {
@@ -366,7 +377,16 @@ const TOOL_CONFIG_FLAGS = {
       return undefined;
     }
     const handlerIndex = rest.length - 1;
-    rest[handlerIndex] = wrapAbilityHandler(name, rest[handlerIndex], moduleGate);
+    const handler = wrapAbilityHandler(name, rest[handlerIndex], moduleGate);
+    if (qqIntegrationEnabled && requiresQqIntegration(name)) {
+      rest[handlerIndex] = (...args) => qqIntegrationEnabled() ? handler(...args) : {
+        isError: true, content: [{ type: 'text', text: 'QQ 接入已关闭。可在 Cetvia 功能页重新开启。' }],
+      };
+      const tool = registerTool(name, ...rest);
+      qqTools.push(tool);
+      return tool;
+    }
+    rest[handlerIndex] = handler;
     return registerTool(name, ...rest);
   };
 }
@@ -3912,4 +3932,14 @@ if (cfg.socialV2?.tools?.getForwardMsg !== false) {
   );
 }
 
+// Batch the catalogue update so MCP clients only need to fetch the list once.
+function refreshQqIntegration() {
+  if (!qqTools.length) return;
+  const enabled = qqIntegrationEnabled();
+  if (qqTools[0].enabled === enabled) return;
+  for (const tool of qqTools) tool.enabled = enabled;
+  server.sendToolListChanged();
+}
+refreshQqIntegration();
+return refreshQqIntegration;
 }

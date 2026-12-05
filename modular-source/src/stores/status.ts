@@ -2,6 +2,7 @@ import { computed } from 'vue'
 import { defineStore } from 'pinia'
 import { bridgeReads, syncBridgeReads } from '@/api/panelCache'
 import { statusKey, statusReads } from '@/api/panelReads'
+import { qqEnabled } from '@/stores/qqIntegration'
 
 type SlotKey = keyof typeof statusReads
 type StatusData = Record<string, any>
@@ -15,15 +16,16 @@ export const useStatusStore = defineStore('status', () => {
   const activity = data('activity')
   const snowluma = data('snowluma')
   const starmap = data('starmap')
-  const errors = computed(() => Object.fromEntries(slots
+  const activeSlots = computed(() => slots.filter(name => name !== 'snowluma' || qqEnabled.value))
+  const errors = computed(() => Object.fromEntries(activeSlots.value
     .filter(name => snapshots[name].value.error).map(name => [name, snapshots[name].value.error])))
-  const loading = computed(() => slots.some(name => snapshots[name].value.loading))
-  const loaded = computed(() => slots.some(name => snapshots[name].value.data !== undefined))
+  const loading = computed(() => activeSlots.value.some(name => snapshots[name].value.loading))
+  const loaded = computed(() => activeSlots.value.some(name => snapshots[name].value.data !== undefined))
   const initiallyLoading = computed(() => !loaded.value && (loading.value || !Object.keys(errors.value).length))
 
   function refresh(force = false) {
     syncBridgeReads()
-    return Promise.all(slots.map(name => bridgeReads.load(statusKey(name), statusReads[name], force)))
+    return Promise.all(activeSlots.value.map(name => bridgeReads.load(statusKey(name), statusReads[name], force)))
   }
 
   function expire() {
@@ -43,7 +45,7 @@ export const useStatusStore = defineStore('status', () => {
     silent: computed(() => conn.value?.mode === 'silent'),
     snowConnected: computed(() => !!snowluma.value?.connected),
     starmapStats: computed(() => starmap.value?.stats || {}),
-    allOk: computed(() => !!(conn.value && context.value && activity.value && snowluma.value && starmap.value)),
+    allOk: computed(() => activeSlots.value.every(name => !!snapshots[name].value.data)),
     refresh, updateMode, expire,
   }
 })

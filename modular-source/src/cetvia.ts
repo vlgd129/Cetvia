@@ -233,6 +233,8 @@ export const cetvia = typeof window === 'undefined' ? undefined : (window as Win
     about: () => Promise<CetviaAbout | null>
     usageDashboard: (input?: { hours?: number }) => Promise<UsageSnapshot>
     usageBalance: () => Promise<AccountBalance>
+    integrationQqStatus: () => Promise<{ enabled: boolean }>
+    integrationQqSetEnabled: (enabled: boolean) => Promise<{ enabled: boolean }>
     qqStatus: () => Promise<CetviaQqStatus | null>
     qqStart: () => Promise<CetviaQqStatus | null>
     qqStop: () => Promise<CetviaQqStatus | null>

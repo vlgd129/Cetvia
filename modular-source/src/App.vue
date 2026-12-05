@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import ResizableSidebar from '@/components/ResizableSidebar.vue'
 import AppTopbar from '@/components/AppTopbar.vue'
 import AppToast from '@/components/AppToast.vue'
@@ -17,9 +17,14 @@ import { bridgeReads } from '@/api/panelCache'
 import { setupPanelPrefetch } from '@/api/panelReads'
 import { useAuthStore } from '@/stores/auth'
 import { useProfileStore } from '@/stores/profile'
+import { isQqPage, qqEnabled } from '@/stores/qqIntegration'
 
 const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
+watch([qqEnabled, () => auth.loggedIn], ([enabled, loggedIn]) => {
+  if (!enabled && isQqPage(route.path, Boolean(cetvia?.workspaceRead && !loggedIn))) void router.replace('/funcs')
+})
 void useProfileStore().refresh()
 const isStarmap = computed(() => route.path === '/starmap' || route.path.startsWith('/starmap/'))
 const localPages = new Set(['/status', '/snowluma', '/persona', '/see', '/memories', '/diary', '/letters', '/accounts', '/params', '/maint', '/ashu'])

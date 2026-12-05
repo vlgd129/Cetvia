@@ -397,9 +397,9 @@ onBeforeUnmount(() => {
           <span v-if="snowSettings.version"> · {{ snowSettings.version }}</span>
         </p>
         <p v-if="snowSettings?.source === 'missing'" class="muted">
-          此发行包不附带 SnowLuma。请从官方发布页自行下载安装，再填写目录。随包分发需要 SnowLumaDevs 书面授权。
+          请自行安装 SnowLumaDevs 提供的原厂程序，再填写安装目录。随包分发其专有组件需要 SnowLumaDevs 事先书面授权。
         </p>
-        <p class="muted"><a href="https://github.com/SnowLuma/SnowLuma/releases" target="_blank" rel="noopener noreferrer">打开 SnowLuma 官方下载页</a></p>
+        <p class="muted"><a href="https://github.com/SnowLuma" target="_blank" rel="noopener noreferrer">查看 SnowLuma 作者主页</a></p>
         <form class="setup" @submit.prevent="saveSnowSettings">
           <fieldset class="qq-config" :disabled="controlsDisabled">
             <label>外部 SnowLuma 目录<input v-model="snowDirectory" maxlength="1024" :disabled="snowOwned" placeholder="包含 index.mjs 与 node.exe 的目录"></label>

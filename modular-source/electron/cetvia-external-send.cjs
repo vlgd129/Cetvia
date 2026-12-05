@@ -245,7 +245,7 @@ async function stageImage(dir, bytes, metadata) {
   }
 }
 
-function createExternalSender({ getAccess, fetchImpl = globalThis.fetch, mediaLibraryFile, localMediaDir } = {}) {
+function createExternalSender({ getAccess, fetchImpl = globalThis.fetch, mediaLibraryFile, localMediaDir, isEnabled = () => true } = {}) {
   if (typeof getAccess !== 'function' || typeof fetchImpl !== 'function') throw fault(CONFIG)
   const receipts = new Map()
   let inFlight = false
@@ -261,6 +261,7 @@ function createExternalSender({ getAccess, fetchImpl = globalThis.fetch, mediaLi
   }
 
   async function inspectBridge({ kind, targetId, bytes, expectedSelf }) {
+    if (!isEnabled()) return rejected('CETVIA_QQ_TOOLS_DISABLED')
     let access, origin
     try {
       access = await getAccess()
@@ -320,6 +321,10 @@ function createExternalSender({ getAccess, fetchImpl = globalThis.fetch, mediaLi
       ...(replyToMessageId ? { replyToMessageId } : {}),
     }
     let sent
+    if (!isEnabled()) {
+      if (staged) await releaseStagedImage(staged)
+      return rejected('CETVIA_QQ_TOOLS_DISABLED')
+    }
     try { sent = await call(origin, '/api/send/' + kind, access.consoleToken, { payload, timeout: 30_000 }) }
     catch { return uncertain() }
     if ([401, 403, 400, 404, 409, 413, 415, 422, 429].includes(sent.status) && sent.body?.ok === false) {

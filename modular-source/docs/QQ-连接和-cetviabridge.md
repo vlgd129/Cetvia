@@ -39,5 +39,5 @@ Cetvia 与独立的 QQ 协议端通过 OneBot v11 连接。请先启动你已安
 ## 发版内容与许可
 
 - 随包的 Cetvia 桥接运行时使用 Cetvia 项目中的实现，通过 OneBot 接口与外部协议端通信。随包依赖的许可和署名按各组件原始条款保留。
-- SnowLuma 由用户单独管理。它的原生组件受 SnowLuma 二进制 EULA 第 5.4 条约束。并入第三方安装包或自动化部署需要著作权人的事先书面授权。 [SnowLuma EULA](https://raw.githubusercontent.com/SnowLuma/SnowLuma/v2.2.1/EULA.md)
+- SnowLuma 由 SnowLumaDevs 独立开发，用户自行安装。请查阅所用版本附带的 EULA，随第三方安装包分发或自动部署专有组件需要取得著作权人事先书面授权。[Cetvia 第三方组件声明](../NOTICE.md)
 - 用户提供的 `cetviabridge` 整目录是运行副本，含配置、状态、备份、人格、记忆、日志，以及与锁文件版本不一致的已安装依赖。其 WebSocket 适配器引用了许可文件缺失的 `@snowluma/sdk`。交付包使用现有仓库中的独立桥接代码和经过锁定的依赖。来源副本保留在原位置。

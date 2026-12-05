@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld('cetvia', {
   about: () => ipcRenderer.invoke('cetvia:about'),
   usageDashboard: input => ipcRenderer.invoke('cetvia:usageDashboard', input),
   usageBalance: () => ipcRenderer.invoke('cetvia:usageBalance'),
+  integrationQqStatus: () => ipcRenderer.invoke('cetvia:integrationQqStatus'),
+  integrationQqSetEnabled: enabled => ipcRenderer.invoke('cetvia:integrationQqSetEnabled', enabled),
   qqStatus: () => ipcRenderer.invoke('cetvia:qqStatus'),
   qqStart: () => ipcRenderer.invoke('cetvia:qqStart'),
   qqStop: () => ipcRenderer.invoke('cetvia:qqStop'),

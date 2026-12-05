@@ -56,10 +56,12 @@ async function startMigratedBridge(root, local) {
   } catch { return false }
 }
 
-function createChannelBridge({ local, qqManager, externalAccess, fetchImpl = fetch, portState = tcpState, startExternal = startMigratedBridge }) {
+function createChannelBridge({ local, qqManager, externalAccess, qqEnabled = () => true,
+  fetchImpl = fetch, portState = tcpState, startExternal = startMigratedBridge }) {
   async function context() {
     const chat = optionalJson(path.join(local, 'cetvia-config.json'), 4096)
     const external = chat?.mode === 'existing-bridge'
+    if (!qqEnabled() && !external) return { pairingOnly: true, root: path.join(local, 'cetviabridge') }
     const mode = external ? 'external' : optionalJson(path.join(local, 'qq-connection.json'), 4096)?.mode ?? 'external'
     if (!['external', 'bundled'].includes(mode)) throw Error('INVALID_MODE')
     let cfg, root, origin, token
@@ -139,32 +141,34 @@ function createChannelBridge({ local, qqManager, externalAccess, fetchImpl = fet
   async function inspect() {
     try {
       const c = await context()
-      const [bridge, gateway] = await Promise.all([probeBridge(c), probeGateway(c)])
+      if (c.pairingOnly) return { mappedIds: currentSessions(c.root) ?? [] }
+      const [bridge, gateway] = await Promise.all([probeBridge(c), qqEnabled() ? probeGateway(c) : null])
       if (bridge.bridge.state === 'offline' && c.mode === 'external' &&
           (!c.root || path.relative(path.join(local, 'cetviabridge'), c.root))) {
         bridge.bridge.detail += ' 请用当前外部桥接的原启动入口启动，再回到这里复检。'
       }
       return { ...bridge, gateway, mappedIds: currentSessions(c.root) }
     } catch {
-      return { bridge: row('error', '本机桥接配置无效，请在「QQ 连接」中核对配置文件和端口。'),
-        gateway: row('skipped', '桥接配置不可用。'), dsh: row('skipped', '桥接配置不可用。'), mappedIds: null }
+      return { bridge: row('error', '本机桥接配置无效，请核对桥接配置文件和端口。'),
+        gateway: qqEnabled() ? row('skipped', '桥接配置不可用。') : null, dsh: row('skipped', '桥接配置不可用。'), mappedIds: null }
     }
   }
   async function startBridge() {
     const c = await context()
-    if ((await probeBridge(c)).bridge.state !== 'offline') return false
+    if (c.pairingOnly || (await probeBridge(c)).bridge.state !== 'offline') return false
     if (c.mode === 'bundled') return (await qqManager.start())?.bridgeHealthy === true
     return Boolean(c.root) && startExternal(c.root, local)
   }
   async function startGateway() {
+    if (!qqEnabled()) return false
     const c = await context()
-    if (!c.canStartSnow || (await probeGateway(c)).state !== 'offline') return false
+    if (!c.canStartSnow || (await probeGateway(c)).state !== 'offline' || !qqEnabled()) return false
     if (c.mode === 'bundled') return (await qqManager.snowlumaStart())?.snowlumaPhase === 'ready'
     if (!c.token || !oneBotBearer.test(c.token) || (await probeBridge(c)).bridge.state !== 'ok') return false
     // The installed bridge's SnowLuma launcher monitors these fixed ports.
     if (c.http !== 'http://127.0.0.1:3000' || c.ws !== 'http://127.0.0.1:3001') return false
     const webUi = await Promise.all([portState(5099), portState(5100)])
-    if (webUi.some(state => state !== 'closed')) return false
+    if (!qqEnabled() || webUi.some(state => state !== 'closed')) return false
     const reply = await request(c.origin + '/api/panel/snowluma', { 'x-console-token': c.token }, { action: 'start' })
     return reply.status === 200 && reply.body?.ok === true && reply.body.action === 'start'
   }

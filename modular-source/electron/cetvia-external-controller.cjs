@@ -9,10 +9,11 @@ const targets = value => Array.isArray(value) && value.length <= 50 && value.eve
 const fail = error => ({ ok: false, error })
 const rejected = code => ({ status: 'rejected', serverConfirmed: false, code })
 
-function createExternalController({ local, sender, selectFile, readImage }) {
+function createExternalController({ local, sender, selectFile, readImage, isEnabled = () => true }) {
   const file = path.join(local, 'qq-external-send.json')
   const journal = path.join(local, 'qq-external-receipts')
   let image
+  let selectionGeneration = 0
   let busy = false
 
   function read() {
@@ -28,6 +29,7 @@ function createExternalController({ local, sender, selectFile, readImage }) {
   }
 
   function external() {
+    if (!isEnabled()) return false
     try {
       if (readLocalJson(path.join(local, 'cetvia-config.json'), 4096).mode === 'existing-bridge') return true
     } catch (error) { if (error.code !== 'ENOENT') return false }
@@ -63,10 +65,16 @@ function createExternalController({ local, sender, selectFile, readImage }) {
 
   async function pickImage() {
     if (busy || !external()) return fail('CETVIA_EXTERNAL_MODE_REQUIRED')
+    const generation = selectionGeneration
     const selected = await selectFile('image')
     if (!selected) return fail('CETVIA_EXTERNAL_CANCELLED')
     if (busy || !external()) return fail('CETVIA_EXTERNAL_MODE_REQUIRED')
     const loaded = await readImage(selected)
+    if (generation !== selectionGeneration || !isEnabled()) {
+      loaded.bytes.fill(0)
+      return fail('CETVIA_EXTERNAL_CANCELLED')
+    }
+    image?.bytes.fill(0)
     image = { id: randomUUID(), name: path.basename(selected), bytes: loaded.bytes }
     return { ok: true, result: { id: image.id, name: image.name, bytes: image.bytes.length } }
   }
@@ -128,6 +136,11 @@ function createExternalController({ local, sender, selectFile, readImage }) {
         : rejected('CETVIA_EXTERNAL_OUTBOX_INVALID')
     } finally { selected.bytes.fill(0); busy = false }
   }
-  return { settings, configure, pickImage, send }
+  function clearSelection() {
+    selectionGeneration++
+    image?.bytes.fill(0)
+    image = null
+  }
+  return { settings, configure, pickImage, send, clearSelection }
 }
 module.exports = { createExternalController }

@@ -244,11 +244,12 @@ async function readDsh(config, packageRoot, loadDsh, fetchImpl, signal) {
 
 export async function startCetviaBridge({
   config: settings, packageRoot = packageDirectory, fetchImpl = fetch, loadDsh = loadDshModules, listenPort,
+  qqIntegrationEnabled,
 } = {}) {
   const config = validateConfig(settings);
   const expectedToken = config.consoleToken ? authDigest(config.consoleToken) : null;
   const stopSignal = new AbortController();
-  const enabled = Boolean(config.ownerQQ || config.dshOrigin);
+  const qqEnabled = qqIntegrationEnabled ?? (() => true);
   let oneBotStatus = config.ownerQQ ? 'checking' : 'not-configured';
   let dshStatus = config.dshOrigin ? 'checking' : 'not-configured';
   let pending;
@@ -263,11 +264,11 @@ export async function startCetviaBridge({
     readUsage: options => usageModule().then(module => module.readDshUsage(localDirectory, options)).catch(() => null),
   }));
   let transport;
-  function refresh() {
-    if (!enabled || pending || stopSignal.signal.aborted || Date.now() - lastChecked < REFRESH_MS) return;
+  function refresh(qq) {
+    if ((!config.dshOrigin && !(qq && config.ownerQQ)) || pending || stopSignal.signal.aborted || Date.now() - lastChecked < REFRESH_MS) return;
     const signal = AbortSignal.any([stopSignal.signal, AbortSignal.timeout(TIMEOUT)]);
     pending = Promise.all([
-      config.ownerQQ ? readOneBot(config, fetchImpl, signal) : oneBotStatus,
+      qq && config.ownerQQ ? readOneBot(config, fetchImpl, signal) : 'not-configured',
       config.dshOrigin ? readDsh(config, packageRoot, loadDsh, fetchImpl, signal) : dshStatus,
     ]).then(([nextOneBot, nextDsh]) => {
       oneBotStatus = nextOneBot;
@@ -277,12 +278,14 @@ export async function startCetviaBridge({
   }
 
   function snapshot() {
-    refresh();
-    const link = transport?.state();
+    const qq = qqEnabled();
+    refresh(qq);
+    const link = qq && transport?.state();
     return {
-      service: 'cetviabridge', ready: true, configured: enabled, messagingAvailable: link?.ready === true,
-      toolsReady: link?.toolsReady === true, sendingEnabled: link?.sendingEnabled ?? config.messaging.sendingEnabled, selfHeal: config.messaging.selfHeal,
-      dshReady: dshStatus === 'ready', dshStatus, oneBotReady: oneBotStatus === 'ready', oneBotStatus,
+      service: 'cetviabridge', ready: true, configured: Boolean(config.dshOrigin || (qq && config.ownerQQ)), messagingAvailable: link?.ready === true,
+      toolsReady: link?.toolsReady === true, sendingEnabled: qq && (link?.sendingEnabled ?? config.messaging.sendingEnabled), selfHeal: qq && config.messaging.selfHeal,
+      dshReady: dshStatus === 'ready', dshStatus, oneBotReady: qq && oneBotStatus === 'ready', oneBotStatus: qq ? oneBotStatus : 'disabled',
+      ...(qqIntegrationEnabled && { qqIntegrationEnabled: qq }),
     };
   }
 
@@ -293,6 +296,7 @@ export async function startCetviaBridge({
   }
 
   const mediaActions = new Map([['importImage', 'image'], ['importSticker', 'sticker'], ['importVoice', 'voice']]);
+  const qqControlActions = ['auditLog', 'getReceipt', 'stopSending'];
   let pendingToolRequests = 0;
   async function tool(req, res) {
     if (pendingToolRequests >= 4) return response(res, 429, { ok: false, error: 'CETVIA_QQ_BUSY' });
@@ -306,8 +310,9 @@ export async function startCetviaBridge({
       name = request.name;
       const { args } = request;
       let result;
+      if (qqControlActions.includes(name) && !qqEnabled()) throw routeError('CETVIA_QQ_TOOLS_DISABLED');
       if (Object.hasOwn(qqActionDefinitions, name)) {
-        if (!config.messaging.toolsEnabled || !transport) throw routeError('CETVIA_QQ_TOOLS_DISABLED');
+        if (!qqEnabled() || !config.messaging.toolsEnabled || !transport) throw routeError('CETVIA_QQ_TOOLS_DISABLED');
         result = await transport.runAction(name, args, requestLifetime.signal);
       } else if (Object.hasOwn(localToolDefinitions, name) || name === 'set_moment') {
         result = await (await localTools()).invoke(name === 'set_moment' ? 'local_moment' : name, args, { allowDestructive: true });
@@ -361,8 +366,11 @@ export async function startCetviaBridge({
     }
     if (req.url === '/api/cetvia/tools') {
       if (!authenticated(req)) return response(res, 401, { ok: false, error: 'CETVIABRIDGE_AUTH_REQUIRED' });
-      if (req.method === 'GET') return response(res, 200, { ok: true, qq: qqActionDefinitions, local: localToolDefinitions,
-        library: [...mediaActions.keys(), 'listStickers', 'getSticker', 'deleteSticker', 'importLocalVoices', 'auditLog', 'selfCheck', 'getReceipt', 'stopSending', 'set_moment'] });
+      if (req.method === 'GET') {
+        const qq = qqEnabled();
+        return response(res, 200, { ok: true, qq: qq ? qqActionDefinitions : {}, local: localToolDefinitions,
+          library: [...mediaActions.keys(), 'listStickers', 'getSticker', 'deleteSticker', 'importLocalVoices', 'selfCheck', 'set_moment', ...(qq ? qqControlActions : [])] });
+      }
       if (req.method === 'POST') { void tool(req, res).catch(() => res.destroy()); return; }
     }
     response(res, 404, { ok: false, error: 'CETVIABRIDGE_ROUTE_UNAVAILABLE' });
@@ -370,10 +378,10 @@ export async function startCetviaBridge({
   server.listen({ host: HOST, port: listenPort ?? config.port, exclusive: true });
   try {
     await once(server, 'listening');
-    if (config.messaging.enabled || config.messaging.toolsEnabled) {
+    if (qqEnabled() && (config.messaging.enabled || config.messaging.toolsEnabled)) {
       const { startQqDialogue } = await import('./qq-dialogue.mjs');
       transport = await startQqDialogue({ ...config.messaging, ownerQQ: config.ownerQQ, whitelist: config.whitelist,
-        packageRoot, connection: { url: config.wsUrl, accessToken: config.token },
+        packageRoot, connection: { url: config.wsUrl, accessToken: config.token }, qqEnabled,
         media: config.messaging.toolsEnabled ? await media() : undefined,
         recordUsage: entry => usageModule().then(module => module.recordDshUsage(localDirectory, entry)),
         getDsh: () => getDshClient(config, packageRoot, loadDsh, fetchImpl, stopSignal.signal),
@@ -421,7 +429,13 @@ async function runCli(args) {
   });
   const config = JSON.parse(await readPlain(args[1], CONFIG_BYTES));
   if (stopping) return;
-  bridge = await startCetviaBridge({ config });
+  const local = path.join(packageDirectory, 'local');
+  let qqIntegrationEnabled;
+  if (!path.relative(path.join(local, 'cetviabridge', 'config.json'), args[1])) {
+    const { readQqIntegration } = await import('./qq-integration.cjs');
+    qqIntegrationEnabled = () => readQqIntegration(local);
+  }
+  bridge = await startCetviaBridge({ config, qqIntegrationEnabled });
   if (stopping) return bridge.close();
   if (process.connected) {
     process.send({ type: 'cetviabridge:ready', port: bridge.port }, error => { if (error) void stop(); });

@@ -2,6 +2,7 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { apiClient } from '@/api/client'
 import { usePanelRefresh } from '@/api/panelReads'
+import { qqEnabled } from '@/stores/qqIntegration'
 import BridgeFeatures from './BridgeFeatures.vue'
 import ModuleRegistry from './ModuleRegistry.vue'
 import ToolPurposeList from './ToolPurposeList.vue'
@@ -171,7 +172,7 @@ function clear() {
   error.value = notice.value = auditError.value = ''
 }
 
-watch(() => props.bridgeConnected, () => { clear(); void load() }, { immediate: true })
+watch([() => props.bridgeConnected, qqEnabled], () => { clear(); void load() }, { immediate: true })
 onActivated(() => { if (!active.value) { active.value = true; void load() } })
 onDeactivated(() => { active.value = false; clear() })
 onBeforeUnmount(clear)

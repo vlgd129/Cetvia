@@ -1,8 +1,10 @@
 # SnowLuma 本机组件
 
-本发行包没有 SnowLuma 厂商文件。SnowLuma 版权归 SnowLumaDevs；随第三方包分发或自动化部署需要事先书面授权。Cetvia 这项集成用于非商业用途，保留原组件署名及许可。
+SnowLuma 是 SnowLumaDevs 独立开发的闭源软件，版权归 SnowLumaDevs。Cetvia 提供非商业用途的本机接入。由第三方随包分发或自动部署原厂专有组件，需要权利人事先书面授权。
 
-从官方发布页自行下载安装：https://github.com/SnowLuma/SnowLuma/releases
+在 Cetvia 的「功能」页开启「QQ 接入」后，即可进入 QQ 连接和 SnowLuma 登录管理。关闭工具会收起管理入口，已保存的连接设置可在下次开启后继续使用。
+
+请使用 SnowLuma 作者提供的、适配当前 QQ 的发行包，并查阅随包的许可证和 EULA。已有发行包可直接配置本机目录。[SnowLuma 作者主页](https://github.com/SnowLuma)
 
 在本机解压后，可把完整的、适配当前 QQ 的运行文件放在此目录，使本目录直接包含 `index.mjs`、`node.exe`、`package.json`、`native/`、`client/` 等原厂文件。不要导入别人的配置、登录状态、日志、记忆或角色文件。
 

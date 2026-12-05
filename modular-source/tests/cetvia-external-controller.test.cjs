@@ -64,6 +64,20 @@ test('a dispatch exception keeps the claim and consumes the selection without an
   assert.equal(sends, 1)
 })
 
+test('disabling QQ discards a pending image selection even after re-enabling', async t => {
+  const { options } = await fixture(t)
+  const started = Promise.withResolvers()
+  const completed = Promise.withResolvers()
+  const bytes = Buffer.from('discard this selection')
+  const controller = createExternalController({ ...options, readImage() { started.resolve(); return completed.promise } })
+  const result = controller.pickImage()
+  await started.promise
+  controller.clearSelection()
+  completed.resolve({ bytes })
+  assert.equal((await result).error, 'CETVIA_EXTERNAL_CANCELLED')
+  assert.ok(bytes.every(value => value === 0))
+})
+
 test('bundled mode and unlisted recipient are refused before sender invocation', async t => {
   const { controller, local, input, calls } = await fixture(t)
   controller.configure({ expectedSelf: '88001', privateTargets: ['88002'], groupTargets: [] })

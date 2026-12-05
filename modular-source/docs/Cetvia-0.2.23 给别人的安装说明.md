@@ -56,7 +56,7 @@ Cetvia 会自动尝试读取所选桥接配置同目录的 `state/console-token`
 
 ## QQ 可稍后连接
 
-桌面聊天可以独立于 QQ 使用。要接入 QQ，请自行安装与 QQ 版本匹配的 NapCat、LLOneBot、Lagrange 或 SnowLuma，完成自己的登录，再到“QQ 连接”配置自己的 OneBot 地址、令牌、白名单及相关开关。发送、转发与工具能力默认不因为完成首启向导而自动打开。
+桌面聊天可以独立于 QQ 使用。需要 QQ 时，先在「功能」页开启「QQ 接入」。开启后可进入「QQ 连接」「SnowLuma 管理」和「账号与白名单」。自行安装与 QQ 版本匹配的 NapCat、LLOneBot、Lagrange 或 SnowLuma，随后配置自己的 OneBot 地址、令牌、白名单及发送权限。以后关闭「QQ 接入」会保留已保存的设置。
 
 **SnowLuma 原厂文件不随本包分发。** 需要时按 `snowluma/README.md` 或 `docs/SnowLuma自行安装.md` 从官方来源自行安装，并遵守其许可。可把自己的安装目录设为外部 `snowlumaDir`。如果你自行向 `snowluma/` 添加了厂商文件，不能据此把它连同 Cetvia 再发给别人；再分发应重新核对权利人的授权要求。
 

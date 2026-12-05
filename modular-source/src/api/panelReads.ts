@@ -5,6 +5,7 @@ import { parseDiary } from '@/pages/diary/types'
 import { parseLetters } from '@/pages/letters/types'
 import { parseMemories } from '@/pages/memories/types'
 import { cetvia } from '@/cetvia'
+import { qqEnabled } from '@/stores/qqIntegration'
 
 export const statusReads = {
   conn: panelConn, context: panelContext, activity: panelActivity, snowluma: panelSnowluma, starmap: starmapView,
@@ -92,7 +93,8 @@ export function usePanelRead<T>(
 const groups = ['/status', '/starmap', '/memories', '/diary', '/letters']
 const prefetchJobs: Record<string, Array<() => Promise<unknown>>> = {
   '/status': Object.entries(statusReads).map(([name, request]) => () =>
-    bridgeReads.load(statusKey(name as keyof typeof statusReads), request)),
+    name === 'snowluma' && !qqEnabled.value ? Promise.resolve() :
+      bridgeReads.load(statusKey(name as keyof typeof statusReads), request)),
   '/starmap': [() => bridgeReads.load(statusKey('starmap'), statusReads.starmap)],
   '/memories': [() => bridgeReads.load(memoriesKey('all', '', 'active'), () => memoriesRead('all', '', 'active'))],
   '/diary': [() => bridgeReads.load('diary', diaryRead)],

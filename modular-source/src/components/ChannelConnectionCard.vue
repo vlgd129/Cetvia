@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { cetvia, type ChannelConnectionAction, type ChannelConnectionResult } from '@/cetvia'
+import { qqEnabled } from '@/stores/qqIntegration'
 import AppCard from './AppCard.vue'
 
 const pending = ref<ChannelConnectionAction>()
@@ -35,7 +36,7 @@ async function run(action: ChannelConnectionAction) {
 
 <template>
   <AppCard v-if="cetvia?.channelConnection" class="connection-card" title="小鲸通道"
-    hint="检查 QQ 网关、桥接和小鲸的会话授权。">
+    :hint="qqEnabled ? '检查 QQ 网关、桥接和小鲸的会话授权。' : '检查桥接和小鲸的会话授权。'">
     <div class="controls">
       <button class="primary" type="button" :disabled="!!pending" @click="run('connect')">连接并修复</button>
       <button type="button" :disabled="!!pending" @click="run('check')">一键自检</button>

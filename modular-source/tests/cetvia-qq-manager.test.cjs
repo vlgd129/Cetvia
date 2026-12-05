@@ -5,7 +5,8 @@ const fs = require('node:fs/promises')
 const { createServer } = require('node:http')
 const path = require('node:path')
 const test = require('node:test')
-const { allowedPort, createCetviaQqManager } = require('../electron/cetvia-qq-manager.cjs')
+const { allowedPort, createCetviaQqManager, saveLocalJson } = require('../electron/cetvia-qq-manager.cjs')
+const { readQqIntegration, createQqIntegration } = require('../cetviabridge/qq-integration.cjs')
 
 const project = path.resolve(__dirname, '..')
 const temp = path.resolve(process.env.CETVIA_TEST_TEMP || path.join(project, '.test-temp'))
@@ -37,7 +38,7 @@ async function createFixture(t, { realCli = false } = {}) {
     await Promise.all(['runtime', 'cetviabridge'].map(name => fs.mkdir(path.join(packageRoot, name))))
     await Promise.all([
       fs.copyFile(runtime, path.join(packageRoot, 'runtime', 'node.exe')),
-      ...['cetviabridge.mjs', 'qq-actions.mjs', 'local-tools.mjs', 'memory.mjs', 'memory-path.cjs', 'media-library.mjs'].map(file =>
+      ...['cetviabridge.mjs', 'qq-actions.mjs', 'qq-integration.cjs', 'local-tools.mjs', 'memory.mjs', 'memory-path.cjs', 'media-library.mjs'].map(file =>
         fs.copyFile(path.join(project, 'cetviabridge', file), path.join(packageRoot, 'cetviabridge', file))),
     ])
   }
@@ -56,6 +57,87 @@ async function createFixture(t, { realCli = false } = {}) {
 async function json(file) {
   return JSON.parse(await fs.readFile(file, 'utf8'))
 }
+
+test('QQ integration migrates only explicitly enabled features of the selected bridge', async t => {
+  const f = await createFixture(t)
+  assert.equal(readQqIntegration(f.local), false)
+  saveLocalJson(f.config, { ownerQQ: '12345', messaging: { provider: 'snowluma', selfHeal: true } })
+  saveLocalJson(f.settings, { mode: 'bundled' })
+  assert.equal(readQqIntegration(f.local), false)
+  saveLocalJson(f.config, { messaging: { toolsEnabled: true } })
+  assert.equal(readQqIntegration(f.local), true)
+  const bridgeConfig = path.join(f.packageRoot, 'existing', 'config.json')
+  saveLocalJson(f.chatSettings, { mode: 'existing-bridge', existingBridge: { origin: 'http://127.0.0.1:3100', bridgeConfig } })
+  assert.equal(readQqIntegration(f.local), false)
+  saveLocalJson(bridgeConfig, { consolePort: 3100, social: { enabled: true }, socialV2: { enabled: false } })
+  assert.equal(readQqIntegration(f.local), false)
+  saveLocalJson(bridgeConfig, { consolePort: 3100, socialV2: { enabled: true } })
+  assert.equal(readQqIntegration(f.local), true)
+  saveLocalJson(bridgeConfig, { consolePort: 3111, socialV2: { enabled: true } })
+  assert.equal(readQqIntegration(f.local), false)
+})
+
+test('QQ opt-in survives a restart and gates status, actions and tools without clearing saved settings', async t => {
+  const f = await createFixture(t)
+  const original = { ownerQQ: '12345', messaging: { enabled: false, botQQ: '67890', provider: 'onebot' } }
+  saveLocalJson(f.config, original)
+  let probes = 0
+  const integration = createQqIntegration({ local: f.local, save: saveLocalJson,
+    initialize: () => manager.initialize(), suspend: () => manager.suspend() })
+  const manager = f.manager({ isEnabled: integration.isEnabled, probe: async input => { probes++; return probe(input) } })
+  assert.equal(await manager.start(), null)
+  assert.equal(await manager.snowlumaStart(), null)
+  assert.equal(await manager.setMode('bundled'), null)
+  assert.equal(probes, 0)
+  assert.deepEqual(await integration.setEnabled(true), { enabled: true })
+  assert.equal((await manager.setMode('bundled')).mode, 'bundled')
+  assert.equal(manager.settingsView().ownerQQ, original.ownerQQ)
+  assert.equal(readQqIntegration(f.local), true)
+  assert.deepEqual(await integration.setEnabled(false), { enabled: false })
+  assert.equal(readQqIntegration(f.local), false)
+  assert.equal(await manager.status(), null)
+  assert.deepEqual(await manager.tool('sendPrivate', {}), { ok: false, error: 'CETVIA_QQ_TOOLS_DISABLED' })
+  assert.deepEqual(await json(f.config), original)
+  const keys = await fs.readdir(f.local)
+  assert.ok(!keys.includes('snowluma-settings.json'))
+  await Promise.all([integration.setEnabled(true), integration.setEnabled(false), integration.setEnabled(true)])
+  assert.equal(integration.isEnabled(), true)
+  assert.equal(manager.settingsView().ownerQQ, original.ownerQQ)
+  assert.equal(readQqIntegration(f.local), true)
+})
+
+test('stop failures keep management available for retry, and invalid input cannot change the gate', async t => {
+  const f = await createFixture(t)
+  let succeed = false
+  const integration = createQqIntegration({ local: f.local, save: saveLocalJson, initialize() {}, suspend: () => succeed })
+  await integration.setEnabled(true)
+  await assert.rejects(integration.setEnabled(false), /尚未退出/)
+  assert.equal(readQqIntegration(f.local), true)
+  await assert.rejects(integration.setEnabled('false'))
+  succeed = true
+  assert.deepEqual(await integration.setEnabled(false), { enabled: false })
+})
+
+test('disabling during start drains the request without launching a process or imposing cooldown', async t => {
+  const f = await createFixture(t)
+  const checkingPort = Promise.withResolvers()
+  const available = Promise.withResolvers()
+  const integration = createQqIntegration({ local: f.local, save: saveLocalJson,
+    initialize: () => manager.initialize(), suspend: () => manager.suspend() })
+  const manager = f.manager({ isEnabled: integration.isEnabled,
+    portInUse() { checkingPort.resolve(); return available.promise },
+    spawnBridge() { assert.fail('startup must be cancelled') } })
+  await integration.setEnabled(true)
+  await manager.setMode('bundled')
+  const start = manager.start()
+  await checkingPort.promise
+  const stopping = integration.setEnabled(false)
+  await Promise.resolve()
+  available.resolve(false)
+  assert.deepEqual(await stopping, { enabled: false })
+  assert.equal(await start, null)
+  assert.equal((await json(f.settings)).cooldownUntil, 0)
+})
 
 async function listen(handler = (_, response) => response.end('fixture')) {
   for (;;) {
@@ -182,6 +264,7 @@ test('an occupied port is reported without spawning or stopping its listener', a
 
 test('the manager launches the actual CLI and only its owning instance can release the port', async t => {
   const fixture = await createFixture(t, { realCli: true })
+  saveLocalJson(path.join(fixture.local, 'qq-integration.json'), { enabled: true })
   const { children, spawnBridge } = trackFork()
   const owner = fixture.manager({ spawnBridge })
   const stranger = fixture.manager({ spawnBridge })
@@ -200,7 +283,7 @@ test('the manager launches the actual CLI and only its owning instance can relea
   assert.match(running.message, /桥接已启动.*请填写/)
   assert.deepEqual(await (await health()).json(), {
     service: 'cetviabridge', ready: true, configured: false, messagingAvailable: false,
-    toolsReady: false, sendingEnabled: false, selfHeal: true,
+    toolsReady: false, sendingEnabled: false, selfHeal: true, qqIntegrationEnabled: true,
     dshReady: false, dshStatus: 'not-configured', oneBotReady: false, oneBotStatus: 'not-configured',
   })
   assert.equal((await stranger.stop()).bridgeOwned, false)

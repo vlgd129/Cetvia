@@ -15,7 +15,7 @@ const { createOwnDirectory, prepareDesktopPaths, readConfiguredBridgeOrigin } = 
 const { createCetviaTray } = require('./cetvia-tray.cjs')
 const { createCetviaConsoleAccess } = require('./cetvia-console-access.cjs')
 const { createCetviaSignatureReader } = require('./cetvia-signature.cjs')
-const { createCetviaQqManager, readLocalJson } = require('./cetvia-qq-manager.cjs')
+const { createCetviaQqManager, readLocalJson, saveLocalJson } = require('./cetvia-qq-manager.cjs')
 const { createCetviaQqStatusProbe } = require('./cetvia-qq-status.cjs')
 const { createChannelConnection } = require('./cetvia-channel-connection.cjs')
 const { createChannelBridge } = require('./cetvia-channel-bridge.cjs')
@@ -177,11 +177,14 @@ async function qqExternalAccess() {
   return { origin, token: typeof token === 'string' ? token.trim() : undefined }
 }
 
-const qqManager = createCetviaQqManager({ packageRoot, local: desktopPaths.local,
+const { createQqIntegration } = require(path.join(packageRoot, 'cetviabridge', 'qq-integration.cjs'))
+const qqIntegration = createQqIntegration({ local: desktopPaths.local, save: saveLocalJson,
+  initialize: () => qqManager.initialize(), suspend: () => { externalQq.clearSelection(); return qqManager.suspend() } })
+const qqManager = createCetviaQqManager({ packageRoot, local: desktopPaths.local, isEnabled: qqIntegration.isEnabled,
   probe: createCetviaQqStatusProbe(), externalAccess: qqExternalAccess })
-try { qqManager.initialize() } catch { /* the QQ panel can report unavailable local settings */ }
+try { if (qqIntegration.isEnabled()) qqManager.initialize() } catch { /* the QQ panel can report unavailable local settings */ }
 const channel = createChannelConnection({
-  bridge: createChannelBridge({ local: desktopPaths.local, packageRoot, qqManager, externalAccess: qqExternalAccess }),
+  bridge: createChannelBridge({ local: desktopPaths.local, qqManager, externalAccess: qqExternalAccess, qqEnabled: qqIntegration.isEnabled }),
   pairing: createChannelPairing({ local: desktopPaths.local }),
 })
 const usageDashboard = createUsageDashboard({ local: desktopPaths.local,
@@ -191,22 +194,23 @@ const usageDashboard = createUsageDashboard({ local: desktopPaths.local,
 
 const externalMediaLibrary = path.join(packageRoot, 'cetviabridge', 'media-library.mjs')
 const externalSender = createExternalSender({
+  isEnabled: qqIntegration.isEnabled,
   getAccess: () => readExternalAccess({ local: desktopPaths.local,
     fallbackOrigin: desktopPaths.bridgeOrigin, fallbackTokenFile: desktopPaths.bridgeTokenFile,
     fallbackConfigFile: desktopPaths.bridgeConfigFile }),
   mediaLibraryFile: externalMediaLibrary,
   localMediaDir: path.join(desktopPaths.local, 'media-outbox'),
 })
-const externalQq = createExternalController({ local: desktopPaths.local, sender: externalSender,
+const externalQq = createExternalController({ local: desktopPaths.local, sender: externalSender, isEnabled: qqIntegration.isEnabled,
   readImage: file => readExternalImage(file, { mediaLibraryFile: externalMediaLibrary }),
   async selectFile() {
-    if (!mainWindow || consoleRoute() !== '/qq') return null
+    if (!mainWindow || !qqIntegration.isEnabled() || consoleRoute() !== '/qq') return null
     const selection = await dialog.showOpenDialog(mainWindow, {
       title: '选择一张发送到 QQ 的图片',
       properties: ['openFile'],
       filters: [{ name: '图片', extensions: ['png', 'gif', 'webp', 'jpg', 'jpeg'] }],
     })
-    return selection.canceled || consoleRoute() !== '/qq' ? null : selection.filePaths[0]
+    return selection.canceled || !qqIntegration.isEnabled() || consoleRoute() !== '/qq' ? null : selection.filePaths[0]
   },
 })
 
@@ -645,12 +649,16 @@ for (const [name, method] of Object.entries({ workspaceRead: workspace.read, wor
   ipcMain.handle('cetvia:' + name, async (event, page, input) => {
     const active = consoleRoute(event.sender).slice(1)
     if (!ownsConsoleFrame(event) || page !== active) return { ok: false, error: '请从对应的本机面板操作。' }
+    if (!qqIntegration.isEnabled() && ['snowluma', 'accounts', 'params', 'funcs'].includes(page)) {
+      return { ok: false, error: '请先在功能页启用 QQ 接入。' }
+    }
     try { return await method(page, input) }
     catch (error) { return { ok: false, error: error.code?.startsWith('LOCAL_') ? error.message : '无法读写本机数据，请检查 local 目录和文件格式。' } }
   })
 }
 ipcMain.handle('cetvia:workspaceAction', async (event, action) => {
   if (!ownsConsoleFrame(event) || consoleRoute(event.sender) !== '/maint') return { ok: false, error: '请从维护页管理内置服务。' }
+  if (!qqIntegration.isEnabled() && ['bridge-start', 'bridge-stop'].includes(action)) return { ok: false, error: '请先在功能页启用 QQ 接入。' }
   try { return await workspace.action(action) }
   catch (error) { return { ok: false, error: error.code?.startsWith('LOCAL_') ? error.message : '服务操作未完成，请查看运行状态。' } }
 })
@@ -674,6 +682,7 @@ ipcMain.handle('cetvia:bridgeMaintenance', async (event, action, input) => {
   }
   const endpoint = bridgeMaintenanceActions.get(action)
   if (!endpoint) return { ok: false, error: '未知的维护操作。' }
+  if (action === 'snowlumaStart' && !qqIntegration.isEnabled()) return { ok: false, error: '请先在功能页启用 QQ 接入。' }
 
   const signal = AbortSignal.timeout(endpoint.timeout)
   try {
@@ -742,8 +751,16 @@ for (const [name, method] of Object.entries({ usageDashboard: usageDashboard.rea
   })
 }
 
+ipcMain.handle('cetvia:integrationQqStatus', event => ({ enabled: ownsConsoleSurface(event) && qqIntegration.isEnabled() }))
+ipcMain.handle('cetvia:integrationQqSetEnabled', (event, enabled) => {
+  if (quitPending || quitAllowed || !ownsConsoleFrame(event) || consoleRoute(event.sender) !== '/funcs') {
+    throw Error('请从 Cetvia 主窗口的功能页操作。')
+  }
+  return qqIntegration.setEnabled(enabled)
+})
+
 function ownsQqFrame(event) {
-  return ownsConsoleFrame(event) && consoleRoute(event.sender) === '/qq'
+  return qqIntegration.isEnabled() && ownsConsoleFrame(event) && consoleRoute(event.sender) === '/qq'
 }
 
 for (const [name, method] of Object.entries({ qqExternalSettings: externalQq.settings,
@@ -779,7 +796,7 @@ ipcMain.handle('cetvia:qqOpenSetup', async event => {
   if (!ownsQqFrame(event)) return false
   try {
     const result = await qqManager.status()
-    if (result.mode !== 'bundled' || ![5099, 5100].includes(result.webUiPort)) return false
+    if (!ownsQqFrame(event) || result?.mode !== 'bundled' || ![5099, 5100].includes(result.webUiPort)) return false
     await shell.openExternal('http://127.0.0.1:' + result.webUiPort + '/')
     return true
   } catch { return false }

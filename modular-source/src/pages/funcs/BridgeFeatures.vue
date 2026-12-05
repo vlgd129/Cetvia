@@ -2,6 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import { usePanelActivation } from '@/api/panelReads'
 import { createDraftRead } from '@/api/panelDraft'
+import { qqEnabled } from '@/stores/qqIntegration'
 import { panelFeatures, panelFeaturesSave } from '@/api/endpoints'
 import { showToast } from '@/components/toast'
 import AppCard from '@/components/AppCard.vue'
@@ -20,9 +21,11 @@ const behaviorKeys = new Set([
   'sendMessage', 'collectSticker', 'crossWindowToken', 'shareMemoryAcrossScopes',
   'voice', 'proactive', 'douyinImWatch', 'ashuRole', 'sharedSession',
 ])
-const groups = computed(() => props.compact ? FEATURE_GROUPS
-  .map(([name, keys]): [string, string[]] => [name, keys.filter(key => behaviorKeys.has(key))])
-  .filter(([, keys]) => keys.length) : FEATURE_GROUPS)
+const qqFeatures = new Set(['sendMessage', 'sticker', 'imageSend', 'collectSticker', 'crossWindowToken', 'douyinImWatch', 'ashuRole', 'sharedSession'])
+const groups = computed(() => FEATURE_GROUPS
+  .map(([name, keys]): [string, string[]] => [name, keys.filter(key =>
+    (!props.compact || behaviorKeys.has(key)) && (qqEnabled.value || !qqFeatures.has(key)))])
+  .filter(([, keys]) => keys.length))
 const visibleKeys = computed(() => groups.value.flatMap(([, keys]) => keys))
 const model = reactive<Record<string, boolean>>(emptyFeatureModel())
 const baseline = ref<Record<string, boolean>>(emptyFeatureModel())

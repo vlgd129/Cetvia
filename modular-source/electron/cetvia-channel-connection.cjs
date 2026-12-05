@@ -41,7 +41,7 @@ async function openDsh() {
 function pairingRow(pair, knownMap) {
   const allowed = pair.allowed
   if (!knownMap && ['ready', 'scope', 'partial'].includes(pair.state)) {
-    return ['attention', 'DSH 已响应，但无法读取当前桥接的会话清单。请在「QQ 连接」核对桥接配置。']
+    return ['attention', 'DSH 已响应，但无法读取当前桥接的会话清单。请核对本机桥接配置。']
   }
   switch (pair.state) {
     case 'ready': return ['ok', `已验证 ${allowed} 个已授权会话的实时连接。`]
@@ -59,16 +59,16 @@ function createChannelConnection({ bridge, pairing, ensureDsh = openDsh, wait = 
     const actions = []
     let live = await bridge.inspect()
     async function restore(which, name, start) {
-      if (live[which].state !== 'offline') return
+      if (live[which]?.state !== 'offline') return
       const requested = await start().catch(() => false)
       if (requested) {
         for (let i = 0; i < 5; i++) {
           await wait(1000)
           live = await bridge.inspect()
-          if (live[which].state !== 'offline') break
+          if (live[which]?.state !== 'offline') break
         }
       }
-      if (live[which].state === 'ok') actions.push(name + '已恢复，并通过复检。')
+      if (live[which]?.state === 'ok') actions.push(name + '已恢复，并通过复检。')
       else actions.push(requested ? name + '已收到启动请求，请查看下方复检结果。' : '无法自动启动' + name + '，请按检查结果中的提示操作。')
     }
 
@@ -79,12 +79,12 @@ function createChannelConnection({ bridge, pairing, ensureDsh = openDsh, wait = 
     const inspectPair = () => pairing.inspect(live.mappedIds ?? [])
     let pair = await inspectPair()
     const shouldOpen = action !== 'check' && (['offline', 'missing'].includes(pair.state) ||
-      (action === 'connect' && live.dsh.state === 'error'))
+      (action === 'connect' && live.dsh?.state === 'error'))
     if (shouldOpen) {
       const desktop = await ensureDsh()
       if (desktop === 'unavailable') actions.push('请从 Windows 开始菜单打开 DeepSeek Harness。')
       if (desktop === 'started') actions.push('已打开 DeepSeek Harness。')
-      if (desktop !== 'unavailable' && (pair.state === 'offline' || live.dsh.state === 'error')) {
+      if (desktop !== 'unavailable' && (pair.state === 'offline' || live.dsh?.state === 'error')) {
         // The production bridge checks its own DSH connection at five-second intervals.
         await wait(5500)
         live = await bridge.inspect()
@@ -106,12 +106,12 @@ function createChannelConnection({ bridge, pairing, ensureDsh = openDsh, wait = 
     if (action === 'pair' && pair.state === 'ready') actions.push('设备已有有效授权。可在 DSH 设置的「Cetvia 本机配对」中调整授权会话。')
 
     const [state, detail] = pairingRow(pair, Array.isArray(live.mappedIds))
-    const checks = [['bridge', '当前桥接'], ['gateway', 'QQ 网关'], ['dsh', '桥接到 DSH']].map(([id, label]) => ({
+    const checks = [['bridge', '当前桥接'], ['gateway', 'QQ 网关'], ['dsh', '桥接到 DSH']].filter(([id]) => live[id]).map(([id, label]) => ({
       id, label, state: live[id].state === 'offline' ? 'error' : live[id].state, detail: live[id].detail,
     }))
-    checks.push({ id: 'pairing', label: 'Cetvia 会话授权', state, detail })
-    const ok = checks.slice(0, 3).every(item => item.state === 'ok') &&
+    const ok = checks.every(item => item.state === 'ok') &&
       Array.isArray(live.mappedIds) && ['ready', 'partial'].includes(pair.state)
+    checks.push({ id: 'pairing', label: 'Cetvia 会话授权', state, detail })
     const scope = Array.isArray(live.mappedIds) && pair.total > 0 && ['scope', 'partial'].includes(pair.state)
     const summary = ok
       ? pair.state === 'partial' ? '通道在线，已选会话可以使用。' : '通道在线，已授权会话连接正常。'
@@ -125,7 +125,7 @@ function createChannelConnection({ bridge, pairing, ensureDsh = openDsh, wait = 
     if (!['check', 'connect', 'pair'].includes(action)) return Promise.resolve({ ok: false, summary: '未知的通道操作。', checks: [] })
     if (active) return active.action === action ? active.promise :
       Promise.resolve({ ok: false, summary: '另一项通道操作正在进行，请稍后重试。', checks: [] })
-    const promise = run(action).catch(() => ({ ok: false, summary: '无法完成检查。请核对「QQ 连接」中的本机配置，再点「一键自检」。', checks: [] }))
+    const promise = run(action).catch(() => ({ ok: false, summary: '无法完成检查。请核对本机桥接与 DSH 配对设置，再点「一键自检」。', checks: [] }))
       .finally(() => { active = undefined })
     active = { action, promise }
     return promise

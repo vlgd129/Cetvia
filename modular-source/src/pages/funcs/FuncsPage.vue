@@ -6,6 +6,8 @@ import CetviaWorkspacePage from '@/pages/local/CetviaWorkspacePage.vue'
 import BridgeFeatures from './BridgeFeatures.vue'
 import ModuleAbilities from './ModuleAbilities.vue'
 import ModuleRegistry from './ModuleRegistry.vue'
+import QqIntegrationCard from './QqIntegrationCard.vue'
+import { managesQqIntegration } from '@/stores/qqIntegration'
 import { hasRegistry } from './registryModel'
 
 const auth = hasRegistry || cetvia?.workspaceRead ? useAuthStore() : undefined
@@ -13,6 +15,7 @@ const tab = ref<'abilities' | 'tools'>('abilities')
 </script>
 
 <template>
+  <QqIntegrationCard v-if="managesQqIntegration" />
   <div v-if="hasRegistry" class="feature-tabs" aria-label="功能页视图">
     <button type="button" :aria-pressed="tab === 'abilities'" @click="tab = 'abilities'">能力模块</button>
     <button type="button" :aria-pressed="tab === 'tools'" @click="tab = 'tools'">功能模块</button>

@@ -99,7 +99,7 @@ async function act(skip = false) {
         <button class="primary" :disabled="busy" @click="act()">{{ busy ? '处理中…' : validated ? '继续' : error ? '重试' : ['测试连接','运行自检','检查记忆库','使用此人格','发送试聊','保存并进入'][index] }}</button>
       </footer>
     </div>
-    <button v-if="index === 0" class="legacy" @click="$emit('legacy')">连接已有 QQ 桥接或设置内置 DSH</button>
+    <button v-if="index === 0" class="legacy" @click="$emit('legacy')">高级设置：连接已有桥接或配置内置 DSH</button>
   </main>
 </template>
 

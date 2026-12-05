@@ -4,6 +4,7 @@ import { cetvia } from '@/cetvia'
 import { useAuthStore } from '@/stores/auth'
 import { shouldPromptExistingBridgeLogin } from './startup'
 import { ensureSetup, setupComplete } from '@/stores/onboarding'
+import { isQqPage, loadQqIntegration, qqEnabled } from '@/stores/qqIntegration'
 import CetviaSetupPage from '@/pages/setup/CetviaSetupPage.vue'
 
 import StatusPage from '@/pages/status/StatusPage.vue'
@@ -48,7 +49,7 @@ const routes: RouteRecordRaw[] = [
   // /login 是控制台自己的**令牌门禁**页（不在这里动）。
   // 旧面板 page=login 渲染的是 SnowLuma 的「登录 / 管理」视图 —— 那件事搬到独立的 /snowluma。
   { path: '/login', name: 'login', component: LoginPage, meta: { title: '登录', desc: '输入控制台访问令牌，验证通过后进入面板。' } },
-  { path: '/snowluma', name: 'snowluma', component: SnowlumaLoginPage, meta: { title: '登录管理', desc: 'SnowLuma 网关状态与 QQ 登录态：启停网关、打开它的网页扫码。' } },
+  { path: '/snowluma', name: 'snowluma', component: SnowlumaLoginPage, meta: { title: 'SnowLuma 管理', desc: '查看网关状态、启停服务或扫码登录 QQ。' } },
   { path: '/accounts', name: 'accounts', component: AccountsPage, meta: { title: '账号与白名单', desc: '谁能找她说话、谁被挡在外面。' } },
   { path: '/starmap', name: 'starmap', component: StarmapPage, meta: { title: '记忆星图', desc: '她自己那颗记忆星海。只读：这里只能看，不能改里面的文字。' } },
   { path: '/starmap/star', name: 'starmap-star', component: StarmapPage, meta: { title: '记忆星图' } },
@@ -76,6 +77,8 @@ router.beforeEach(async (to) => {
   if (to.path === '/setup') return true
   const auth = useAuthStore()
   await auth.initialize()
+  await loadQqIntegration()
+  if (!qqEnabled.value && isQqPage(to.path, Boolean(cetvia?.workspaceRead && !auth.loggedIn))) return '/funcs'
   if (!auth.loggedIn && !cetvia?.workspaceRead && !['/login', '/chat', '/about', '/personalization', '/qq', '/dashboard', '/local-memory', '/starmap', '/starmap/star', '/starmap/galaxy'].includes(to.path)) {
     return { path: '/login', query: { redirect: to.fullPath } }
   }

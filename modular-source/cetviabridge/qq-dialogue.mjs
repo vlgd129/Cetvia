@@ -104,6 +104,7 @@ function disabled() {
 export async function startQqDialogue({
   enabled, toolsEnabled = false, groupTargets = [], groupAdminTargets = [], sendingEnabled = true, selfHeal = true,
   media, provider, botQQ, ownerQQ, whitelist, connection, dsh, getDsh, recordUsage, packageRoot = root, signal,
+  qqEnabled = () => true,
 } = {}, { modules, WebSocketImpl, clock = Date.now } = {}) {
   if (enabled !== true && toolsEnabled !== true) return disabled();
   if ((getDsh !== undefined && typeof getDsh !== 'function') || (enabled && !getDsh && !dsh)) throw invalidConfig();
@@ -214,7 +215,7 @@ export async function startQqDialogue({
   }
 
   function current(generation) {
-    return !stop.signal.aborted && events.getVerifiedGeneration() === generation;
+    return !stop.signal.aborted && qqEnabled() && events.getVerifiedGeneration() === generation;
   }
 
   function dshReady() {
@@ -314,7 +315,7 @@ export async function startQqDialogue({
 
   return {
     runAction(action, args, signal) {
-      if (!qqActions || stop.signal.aborted) throw Object.assign(new Error('CETVIA_QQ_TOOLS_DISABLED'), { code: 'CETVIA_QQ_TOOLS_DISABLED' });
+      if (!qqActions || !qqEnabled() || stop.signal.aborted) throw Object.assign(new Error('CETVIA_QQ_TOOLS_DISABLED'), { code: 'CETVIA_QQ_TOOLS_DISABLED' });
       if (requests.size >= 4) throw Object.assign(new Error('CETVIA_QQ_BUSY'), { code: 'CETVIA_QQ_BUSY' });
       const actionSignal = signal ? AbortSignal.any([stop.signal, signal]) : stop.signal;
       const pending = qqActions.run(action, args, { signal: actionSignal }).finally(() => { requests.delete(pending); });

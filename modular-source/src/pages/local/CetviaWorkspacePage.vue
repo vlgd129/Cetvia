@@ -4,6 +4,7 @@ import { cetvia, type CetviaWorkspaceSnapshot } from '@/cetvia'
 import { usePanelActivation } from '@/api/panelReads'
 import CetviaProfileHero from '@/components/CetviaProfileHero.vue'
 import ChannelConnectionCard from '@/components/ChannelConnectionCard.vue'
+import { qqEnabled } from '@/stores/qqIntegration'
 
 const props = defineProps<{ page: string }>()
 const snapshot = ref<CetviaWorkspaceSnapshot>()
@@ -18,7 +19,8 @@ const baseline = ref('')
 const busy = ref(false)
 const notice = ref('')
 const error = ref('')
-const editable = computed(() => ['persona', 'memories', 'diary', 'letters', 'accounts', 'params', 'funcs'].includes(props.page))
+const editable = computed(() => ['persona', 'memories', 'diary', 'letters', 'accounts', 'params'].includes(props.page) ||
+  (props.page === 'funcs' && qqEnabled.value))
 const textPage = computed(() => ['persona', 'memories', 'diary', 'letters'].includes(props.page))
 const draft = () => JSON.stringify([text.value, id.value, privateList.value, groupList.value, config.value])
 const dirty = computed(() => baseline.value !== '' && baseline.value !== draft())
@@ -49,6 +51,7 @@ function apply(data: CetviaWorkspaceSnapshot) {
   baseline.value = draft()
 }
 async function load(force = false) {
+  if (props.page === 'funcs' && !qqEnabled.value) return
   if (!cetvia?.workspaceRead || busy.value || (!force && dirty.value)) return
   if (force && dirty.value && !window.confirm('重新读取会替换当前未保存的草稿，继续吗？')) return
   const previous = draft()
@@ -111,7 +114,7 @@ async function openFile() {
     <CetviaProfileHero v-if="page === 'status'" />
     <ChannelConnectionCard v-if="page === 'maint'" />
     <div class="mode"><span class="local-dot"></span><b>本机模式</b><span>数据仅保存在此安装目录的 local 中</span></div>
-    <p class="description">{{ descriptions[page] }}</p>
+    <p v-if="page !== 'funcs' || qqEnabled" class="description">{{ descriptions[page] }}</p>
     <div v-if="error" class="notice bad" role="alert">{{ error }}<button type="button" :disabled="busy" @click="load(true)">重新读取</button></div>
     <div v-if="notice" class="notice" role="status">{{ notice }}</div>
 
@@ -143,20 +146,24 @@ async function openFile() {
     <div v-else-if="page === 'params'" class="card fields">
       <div class="two-col">
         <label>内置桥接端口<input v-model.number="config.port" type="number" min="1024" max="65535" /></label>
-        <label>机器人 QQ<input v-model="config.botQQ" inputmode="numeric" placeholder="尚未设置" /></label>
         <label>DSH 本机地址<input v-model="config.dshBaseUrl" placeholder="http://127.0.0.1:端口" /></label>
-        <label>OneBot 后端<select v-model="config.provider"><option value="onebot">OneBot</option><option value="snowluma">SnowLuma</option><option value="napcat">NapCat</option><option value="llonebot">LLOneBot</option><option value="lagrange">Lagrange</option></select></label>
-        <label>OneBot HTTP<input v-model="config.httpOrigin" /></label>
-        <label>OneBot WebSocket<input v-model="config.wsUrl" /></label>
+        <template v-if="qqEnabled">
+          <label>机器人 QQ<input v-model="config.botQQ" inputmode="numeric" placeholder="尚未设置" /></label>
+          <label>OneBot 后端<select v-model="config.provider"><option value="onebot">OneBot</option><option value="snowluma">SnowLuma</option><option value="napcat">NapCat</option><option value="llonebot">LLOneBot</option><option value="lagrange">Lagrange</option></select></label>
+          <label>OneBot HTTP<input v-model="config.httpOrigin" /></label>
+          <label>OneBot WebSocket<input v-model="config.wsUrl" /></label>
+        </template>
       </div>
-      <p class="muted">访问令牌请在 QQ 连接页配置。此处不会显示或覆盖已有密钥。</p>
+      <p v-if="qqEnabled" class="muted">访问令牌请在 QQ 连接页配置。</p>
     </div>
 
     <div v-else-if="page === 'funcs'" class="card">
+      <template v-if="qqEnabled">
       <label class="toggle"><input v-model="config.forwarding" type="checkbox" /><span><b>QQ 消息转发</b><small>将允许的 QQ 会话交给你的 DSH。</small></span></label>
       <label class="toggle"><input v-model="config.toolsEnabled" type="checkbox" /><span><b>QQ 工具</b><small>开放内置桥接的工具能力。</small></span></label>
       <label class="toggle"><input v-model="config.sendingEnabled" type="checkbox" /><span><b>发送闸门</b><small>关闭后阻止内置桥接向 QQ 发送消息。</small></span></label>
       <label class="toggle"><input v-model="config.selfHeal" type="checkbox" /><span><b>掉线自愈</b><small>按配置恢复已有连接。</small></span></label>
+      </template>
       <router-link class="link" to="/local-memory">记忆系统与记忆开关 →</router-link>
     </div>
 
@@ -172,18 +179,18 @@ async function openFile() {
     <template v-else-if="page === 'maint' || page === 'status'">
       <div class="card">
         <h2>本机服务</h2>
-        <div class="status-grid"><span>内置桥接</span><b>{{ enabledLabel(snapshot?.bridge?.bridgeHealthy) }}{{ snapshot?.bridge?.bridgeOwned ? ' · 由 Cetvia 管理' : '' }}</b><span>记忆星图</span><b>{{ snapshot?.starmap?.running ? '运行中' : '已停止' }} · 端口 {{ snapshot?.starmap?.port || 3336 }}</b><span>聊天服务</span><b>{{ snapshot?.chat?.state || snapshot?.chat?.status || '尚未启动' }}</b></div>
-        <p v-if="snapshot?.bridge?.message" class="muted">{{ snapshot.bridge.message }}</p>
+        <div class="status-grid"><template v-if="qqEnabled"><span>内置桥接</span><b>{{ enabledLabel(snapshot?.bridge?.bridgeHealthy) }}{{ snapshot?.bridge?.bridgeOwned ? ' · 由 Cetvia 管理' : '' }}</b></template><span>记忆星图</span><b>{{ snapshot?.starmap?.running ? '运行中' : '已停止' }} · 端口 {{ snapshot?.starmap?.port || 3336 }}</b><span>聊天服务</span><b>{{ snapshot?.chat?.state || snapshot?.chat?.status || '尚未启动' }}</b></div>
+        <p v-if="qqEnabled && snapshot?.bridge?.message" class="muted">{{ snapshot.bridge.message }}</p>
         <div v-if="page === 'maint'" class="actions">
-          <button :disabled="busy" @click="service('bridge-start')">启动内置桥接</button><button :disabled="busy" @click="service('bridge-stop')">停止自有桥接</button>
+          <template v-if="qqEnabled"><button :disabled="busy" @click="service('bridge-start')">启动内置桥接</button><button :disabled="busy" @click="service('bridge-stop')">停止自有桥接</button></template>
           <button :disabled="busy" @click="service('starmap-start')">启动星图</button><button :disabled="busy" @click="service('starmap-stop')">停止自有星图</button>
         </div>
       </div>
       <div v-if="page === 'maint'" class="card"><h2>本机日志</h2><pre>{{ snapshot?.logs || '尚无日志。启动内置服务后，运行记录会显示在这里。' }}</pre></div>
-      <div v-else class="card"><h2>从这里开始</h2><p>先在参数与账号页设置自己的实例，再连接 DeepSeek；记忆系统和星图可以在本机独立查看。</p><router-link class="link" to="/local-memory">打开本机记忆</router-link><router-link class="link" to="/starmap">打开记忆星图</router-link></div>
+      <div v-else class="card"><h2>从这里开始</h2><p>在聊天页连接 DeepSeek，或查看本机记忆和星图。</p><router-link class="link" to="/local-memory">打开本机记忆</router-link><router-link class="link" to="/starmap">打开记忆星图</router-link></div>
     </template>
 
-    <div v-else class="card unavailable"><div class="empty-icon">{{ page === 'see' ? '◉' : 'C' }}</div><h2>{{ page === 'see' ? '需要本机桥接 / 当前不可用' : '阿枢仅本机主人可用' }}</h2><p>{{ snapshot?.message || descriptions[page] }}</p><router-link class="link" to="/login">连接已有桥接</router-link><router-link v-if="page === 'see'" class="link" to="/qq">配置 QQ 连接</router-link></div>
+    <div v-else class="card unavailable"><div class="empty-icon">{{ page === 'see' ? '◉' : 'C' }}</div><h2>{{ page === 'see' ? '需要本机桥接 / 当前不可用' : '阿枢仅本机主人可用' }}</h2><p>{{ snapshot?.message || descriptions[page] }}</p><router-link class="link" to="/login">连接已有桥接</router-link><router-link v-if="page === 'see' && qqEnabled" class="link" to="/qq">配置 QQ 连接</router-link></div>
 
     <div v-if="editable" class="actions footer"><span>{{ dirty ? '有未保存的修改，切页会保留草稿。' : '切换页面会保留内容与滚动位置。' }}</span><button :disabled="busy" @click="load(true)">重新读取</button><button class="primary" :disabled="busy || !snapshot?.revision" @click="save">{{ busy ? '处理中…' : '保存到本机' }}</button></div>
   </section>

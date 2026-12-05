@@ -193,6 +193,19 @@ test('old bridge, wrong auth or bot, redirects and disallowed targets fail befor
   assert.deepEqual(trace, [])
 })
 
+test('disabling QQ during external preflight prevents a queued write', async t => {
+  const { origin, trace } = await fixture(t)
+  let enabled = true
+  const sender = createExternalSender({ getAccess: () => options(origin), isEnabled: () => enabled,
+    async fetchImpl(url, options) {
+      const response = await fetch(url, options)
+      if (new URL(url).pathname === '/api/send/verify') enabled = false
+      return response
+    } })
+  assert.equal((await sender.send(input({ bytes: undefined }))).code, 'CETVIA_QQ_TOOLS_DISABLED')
+  assert.deepEqual(trace.map(item => item.method), ['GET', 'GET'])
+})
+
 test('loads explicitly configured canonical files without exposing credentials in receipt', async t => {
   const folder = await directory(t)
   const local = path.join(folder, 'local')
