@@ -5,6 +5,13 @@ Cetvia 是面向 Windows 的 AI 伙伴应用。聊天时点一下 ☆，就能�
 **Windows x64 · 0.2.24 公测版**　[Windows 版本与下载](https://github.com/vlgd129/Cetvia/releases) · [观看 20 秒演示](docs/media/first-star.mp4)
 
 [![Cetvia 首次体验中的示例星图，点击观看演示](docs/media/first-star.png)](docs/media/first-star.mp4)
+Cetvia 支持 DSH，也支持直接连接模型 API。
+- 已经在 DSH 里养了自己的 AI 伙伴，用「DSH 通道」配对，选择并授权已有会话，就能在 Cetvia 里接着聊。
+- 只有模型 API，首次打开时选「连接自己的模型」，填入服务地址、模型名，以及服务要求的密钥。只要服务支持 OpenAI 兼容的 Chat Completions 接口，就可以直接聊天、保存本机聊天记录、把消息收藏成星辰，无需另外安装 DSH。
+- 只是想先试试，选「体验示例星图」，离线就能走完从对话收藏到查看原文的流程。
+
+    
+20:58
 
 ## 第一次打开
 
