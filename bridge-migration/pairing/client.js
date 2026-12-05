@@ -73,7 +73,7 @@ window.__ModuleLoader__.load({
 
       return h('section', { style: { display: 'grid', maxWidth: 650, gap: 14, color: 'var(--dsw-alias-label-primary)' }, 'aria-busy': busy },
         h('h2', { style: { margin: 0, fontSize: 18 } }, 'Cetvia 本机配对'),
-        h('p', { style: secondary }, '勾选后，Cetvia 可以向这些小鲸会话发送文字，读取对应回复和回合状态。你可以随时在这里撤销配对。'),
+        h('p', { style: secondary }, '勾选后，Cetvia 可以向选中的会话发送文字，读取对应回复和回合状态。你可以随时在这里撤销配对。'),
         h('div', { role: 'status' }, busy ? '正在读取…' : [notice, summary].filter(Boolean).join(' ')),
         view?.fingerprint && h('div', { style: { display: 'grid', gap: 5 } },
           h('span', { style: secondary }, '设备公钥指纹（SHA-256）'),

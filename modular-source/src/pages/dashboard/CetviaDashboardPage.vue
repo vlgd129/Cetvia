@@ -4,7 +4,7 @@ import { cetvia } from '@/cetvia'
 import { useProfileStore } from '@/stores/profile'
 import { apiClient } from '@/api/client'
 import { usePanelRefresh } from '@/api/panelReads'
-import { createDashboardPolling } from './polling'
+import { createPanelPolling } from '@/api/panelPolling'
 import { formatMoney, formatTokens, formatWallet, type AccountBalance, type UsageSnapshot } from './types'
 
 const data = ref<UsageSnapshot | null>(null)
@@ -112,8 +112,8 @@ async function read() {
   } catch { if(ticket===generation) error.value='无法读取本机桥接。请检查桥接是否运行；上次数据会保留。' }
   finally { if(ticket===generation) loading.value=false }
 }
-const usagePolling = createDashboardPolling({ read })
-const balancePolling = createDashboardPolling({ read: readBalance, interval: 60_000 })
+const usagePolling = createPanelPolling({ read })
+const balancePolling = createPanelPolling({ read: readBalance, interval: 60_000 })
 const pollers = [usagePolling, balancePolling]
 function visibility() {
   for (const poller of pollers) poller.visibility(!document.hidden)
@@ -149,13 +149,13 @@ onUnmounted(() => {
 
 <template>
   <section class="dashboard" aria-label="用量与余额仪表盘">
-    <header class="dash-head"><h1>用量与余额</h1>
+    <header class="dash-head"><h2 class="dash-title">用量与余额</h2>
       <div class="dash-actions"><span class="live" :class="{offline:error}">{{ error ? (data?.updatedAt ? '数据已过期' : '读取失败') : '每 3 秒更新' }}</span>
         <button type="button" :disabled="loading" @click="refresh">刷新</button></div>
     </header>
     <p v-if="error" class="notice warning" role="alert">{{ error }} <router-link to="/login">检查连接</router-link></p>
     <p v-if="loading" class="notice" role="status">正在读取 DSH 实测用量…</p>
-    <div class="metrics">
+    <div class="metrics" role="group" aria-label="用量摘要">
       <article class="metric"><span>累计 Token</span><strong>{{ formatTokens(total?.tokens) }}</strong><small>输入 {{ formatTokens(total?.input) }} · 输出 {{ formatTokens(total?.output) }}</small></article>
       <article class="metric"><span>{{ rangeLabel }} Token</span><strong>{{ formatTokens(windowTotal?.tokens) }}</strong><small>{{ formatTokens(windowTotal?.steps) }} 次请求 · {{ formatTokens(windowTotal?.turns) }} 轮对话</small></article>
       <article class="metric"><span>累计估算花费</span><strong>{{ money(total?.cost) }}</strong><small>当前时段 {{ money(windowTotal?.cost) }} · 非账单扣款</small></article>
@@ -227,16 +227,17 @@ onUnmounted(() => {
 
 .dash-head { margin-block: 2px 4px; }
 
-h1, h2 {
+h2 {
   margin: 0;
   color: var(--wc-ink);
   line-height: 1.25;
   font-weight: 650;
 }
 
-h1 {
-  font-size: clamp(24px, 3.5cqi, 32px);
-  text-shadow: 0 1px 8px rgb(2 13 23 / .72);
+.dash-title {
+  font: 600 clamp(27px, 3.8cqi, 40px)/1.24 var(--wc-display);
+  letter-spacing: .01em;
+  text-shadow: var(--wc-text-shadow);
 }
 
 h2 { font-size: var(--wc-font-xl); }
@@ -244,7 +245,7 @@ h2 { font-size: var(--wc-font-xl); }
 button, select {
   min-height: 36px;
   padding: 7px 12px;
-  background: color-mix(in srgb, var(--wc-bg) 72%, var(--wc-accent));
+  background: var(--wc-panel-solid);
   color: var(--wc-ink);
   border: 1px solid color-mix(in srgb, var(--wc-ink-2) 35%, transparent);
   border-radius: var(--wc-radius-sm);
@@ -265,11 +266,7 @@ button:focus-visible, select:focus-visible, .notice a:focus-visible, .table-wrap
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 9px;
   color: var(--wc-ink-2);
-  background: rgb(7 23 39 / .78);
-  border: 1px solid var(--wc-line);
-  border-radius: var(--wc-radius-sm);
   white-space: nowrap;
   font-size: var(--wc-font-xs);
 }
@@ -289,32 +286,37 @@ button:focus-visible, select:focus-visible, .notice a:focus-visible, .table-wrap
 .metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--dash-gap);
 }
 
-.metric, .surface {
+.metrics, .surface {
   min-width: 0;
-  padding: var(--dash-padding);
   border: 1px solid var(--wc-line);
   border-radius: var(--wc-radius-lg);
-  background: linear-gradient(rgb(5 19 34 / .16), rgb(5 19 34 / .32)), var(--wc-panel);
+  background: var(--wc-panel);
   backdrop-filter: var(--wc-glass-filter);
   box-shadow: var(--wc-shadow);
+  text-shadow: var(--wc-text-shadow);
 }
 
-html[data-surface-mode='transparent'] .metric,
-html[data-surface-mode='transparent'] .surface {
-  background: transparent;
-  text-shadow: 0 1px 4px rgb(1 10 18 / .9), 0 1px 12px rgb(1 10 18 / .68);
+.surface { padding: var(--dash-padding); }
+.metric {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: clamp(17px, 2.2cqi, 26px);
 }
-
-.metric { display: flex; flex-direction: column; gap: 8px; }
+.metric + .metric { border-inline-start: 1px solid var(--wc-line); }
+.metric:first-child strong { color: var(--wc-champagne); }
+.metric:first-child { border-start-start-radius: inherit; background: linear-gradient(125deg, rgb(232 211 162 / .09), transparent 77%); }
 .metric > span, .wallet-line span { color: var(--wc-ink-2); font-size: var(--wc-font-sm); }
-.metric small { margin-top: auto; color: var(--wc-ink-2); font-size: var(--wc-font-xs); line-height: 1.45; }
+.metric small { margin-top: auto; color: var(--wc-muted); font-size: var(--wc-font-xs); line-height: 1.55; }
 
 .metric strong, .wallet-line strong {
-  font-size: clamp(22px, 3.2cqi, 32px);
-  font-weight: 650;
+  font-family: var(--wc-display);
+  font-size: clamp(28px, 3.7cqi, 44px);
+  font-weight: 500;
+  letter-spacing: -.035em;
   font-variant-numeric: tabular-nums;
   line-height: 1.13;
   overflow-wrap: anywhere;
@@ -340,7 +342,7 @@ html[data-surface-mode='transparent'] .surface {
 }
 
 .bar-slot { height: 100%; flex: 1; display: flex; align-items: flex-end; min-width: 0; }
-.bar { width: 100%; background: linear-gradient(0deg, #5b92ca, #a3dff2); border-radius: 3px 3px 0 0; min-height: 1px; }
+.bar { width: 100%; background: linear-gradient(0deg, #4a87a4, #8cdbdc); border-radius: 3px 3px 0 0; min-height: 1px; }
 .bar-slot:hover .bar { background: #c9edff; }
 
 .chart-labels {
@@ -365,6 +367,8 @@ html[data-surface-mode='transparent'] .surface {
 .wallet-line strong { font-size: clamp(21px, 2.6cqi, 28px); }
 .updated { display: block; margin-top: 12px; }
 .balance-unavailable { min-height: 56px; }
+.wallet { display: flex; flex-direction: column; }
+.wallet .updated { margin-top: auto; padding-top: 14px; }
 
 .notice {
   justify-self: stretch;
@@ -407,6 +411,8 @@ td small { display: block; color: var(--wc-ink-2); font-size: var(--wc-font-xs);
 
 @container (max-width: 880px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric:nth-child(odd) { border-inline-start: 0; }
+  .metric:nth-child(n+3) { border-block-start: 1px solid var(--wc-line); }
 }
 
 @container (max-width: 645px) {
@@ -415,6 +421,7 @@ td small { display: block; color: var(--wc-ink-2); font-size: var(--wc-font-xs);
 
 @container (max-width: 385px) {
   .metrics { grid-template-columns: minmax(0, 1fr); }
+  .metric + .metric { border-inline-start: 0; border-block-start: 1px solid var(--wc-line); }
   .donut-wrap { justify-content: center; }
   .legend small { min-width: auto; }
 }

@@ -164,7 +164,7 @@ async function showInstalled(result: ModuleInstallation, verb: string) {
   else if (!module.authorized) next = '请在详情中授权。'
   else if (module.status === 'unconfigured') next = '还需保存必填设置。'
   else if (module.status !== 'ok') next = '请查看模块详情。'
-  else if (modelEligible(module)) next = '小鲸可调用。'
+  else if (modelEligible(module)) next = '伙伴可在聊天中调用。'
   else if (module.actions.length) next = '可在功能页调用。'
   notice.value = message + next
 }
@@ -229,6 +229,7 @@ usePanelRefresh(() => {
 <template>
   <section class="tool-registry" :aria-label="manage ? '本机能力插件' : '功能模块'">
     <header class="tool-surface catalog-header">
+      <div class="catalog-sky" aria-hidden="true"><i></i></div>
       <div>
         <h2>{{ manage ? '功能库' : '功能模块' }}</h2>
         <p v-if="manage" class="tool-note">创建自己的功能，或安装已有的模块。</p>

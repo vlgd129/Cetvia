@@ -78,7 +78,9 @@
     "defaultEnabled": true,
     "tools": [
       "dy_feed",
+      "dy_search",
       "dy_view",
+      "dy_next",
       "dy_comments",
       "dy_comment_draft",
       "dy_comment_post",

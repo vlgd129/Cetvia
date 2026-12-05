@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onDeactivated, reactive, ref } from 'vue'
 import { usePanelActivation } from '@/api/panelReads'
+import { apiClient } from '@/api/client'
 import { qqEnabled } from '@/stores/qqIntegration'
 import {
   panelBackup,
@@ -13,6 +14,7 @@ import {
 } from '@/api/endpoints'
 import AppCard from '@/components/AppCard.vue'
 import ChannelConnectionCard from '@/components/ChannelConnectionCard.vue'
+import PartnerBackupCard from '@/components/PartnerBackupCard.vue'
 import FieldRow from '@/components/FieldRow.vue'
 import { emptyHealthPayload, hoursAgo, parseHealthPayload, parseLogTail } from './types'
 import type { HealthPayload } from './types'
@@ -89,8 +91,25 @@ function loadLogs() {
   return logsRequest
 }
 
+const starSupport = ref('')
+async function checkStarSupport() {
+  const origin = apiClient.baseUrl, token = apiClient.token
+  if (!origin || !token) { starSupport.value = ''; return }
+  let message: string
+  try {
+    const result = await apiClient.request<{ version?: number; writable?: boolean }>('/api/console/chat-star', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'capability' }),
+    }, { timeoutMs: 3500 })
+    message = result.version === 1 && typeof result.writable === 'boolean'
+      ? (result.writable ? '已支持从聊天保存星辰' : '伙伴正处于自由时段，星图暂缓写入')
+      : '当前桥接版本未报告收藏能力'
+  } catch (error) {
+    message = /404|not found|405/i.test(String(error)) ? '更新外部桥接后，可从聊天保存到伙伴星图' : '暂时无法检查，请确认桥接已连接后刷新'
+  }
+  if (origin === apiClient.baseUrl && token === apiClient.token) starSupport.value = message
+}
 const activation = usePanelActivation(() => {
-  if (!busy.value) return Promise.all([loadHealth(), loadLogs()])
+  if (!busy.value) return Promise.all([loadHealth(), loadLogs(), checkStarSupport()])
 })
 
 // —— 今日健康卡的派生值（health 为 null 时全部给 —）——
@@ -245,6 +264,8 @@ onDeactivated(() => {
 <template>
   <div>
     <ChannelConnectionCard />
+      <p v-if="starSupport" class="muted" role="status">伙伴星图 · {{ starSupport }}</p>
+    <PartnerBackupCard />
     <AppCard title="今日健康" :hint="healthHint">
       <p v-if="error" class="degrade" role="alert">{{ error }}{{ loaded ? ' 当前显示上次读取的结果。' : '' }}
         <button class="btn" type="button" :disabled="loading || !!busy" @click="loadHealth">重读健康数据</button>

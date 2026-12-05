@@ -1,10 +1,40 @@
 import type { UsageSnapshot, AccountBalance } from '@/pages/dashboard/types'
 export interface ChatBounds { x: number; y: number; width: number; height: number }
+export interface ChatToolReceipt { name: string; label: string; summary: string }
+export interface PartnerBackupSummary {
+  createdAt: number
+  memories: number
+  roles: number
+  diary: number
+  letters: number
+  notes: number
+  profile: boolean
+  avatars: number
+  appearance: boolean
+  bridgePersonaName?: string
+}
+export interface PartnerBackupScope extends Omit<PartnerBackupSummary,'createdAt'|'bridgePersonaName'> {
+  localRoles: string[]
+  legacyPersona: boolean
+  chatPersona: boolean
+  bridge: {name?: string; revision?: string; error?: string} | null
+}
+export type PartnerBackupAction = 'export' | 'preview' | 'restore' | 'discard' | 'status' | 'restart' | 'cancel' | 'scope' | 'openCopies'
 export interface ChatStatus {
   connectionText: string
   connectionTone: 'online' | 'pending' | 'offline'
   deliveryText: string
   deliveryTone: 'delivered' | 'thinking' | 'down' | ''
+}
+export interface ChatContext {
+  mode: string
+  session: string
+  persona: string
+  personaSource: string
+  confirmed?: string[] | null
+  published?: string[] | null
+  plugins?: string[] | null
+  toolNote: string
 }
 export type ChatLaunchResult = { ok: true } | { ok: false; code: string }
 export type SignatureStatus = 'Valid' | 'UnknownError' | 'NotTrusted' | 'NotSigned' | 'HashMismatch'
@@ -92,6 +122,20 @@ export interface CetviaSnowlumaSettings {
 }
 
 export type CetviaMemoryLevel = 'soul' | 'user' | 'project' | 'fact' | 'lesson' | 'topic' | 'rules'
+export type ChatStarMessage = { role: 'user' | 'assistant'; at: number; text: string }
+export type ModelHistoryContext = { scope: string; epoch: string; volatile?: boolean }
+export type ModelHistoryMessage = { id: string; at: number; role: 'user' | 'assistant'; content: string }
+export type ModelHistoryState = ModelHistoryContext & { ok: true; enabled: boolean; messages: ModelHistoryMessage[]; error?: string }
+export type SavedChatStar = { key: string; title: string; stamp: string; revision: number; canUndo: boolean; includesQuestion: boolean }
+export type ChatStarResponse = { target?: 'bridge' | 'local'; token?: string; selected?: ChatStarMessage; question?: ChatStarMessage | null; saved?: SavedChatStar | null; error?: string; disabled?: boolean }
+export interface CetviaStarMemory {
+  id: string
+  level: CetviaMemoryLevel
+  title: string | null
+  content: string
+  updatedAt: number
+  origin?: { messages: Array<{ role: 'user' | 'assistant'; at: number; text: string }> } | null
+}
 export interface CetviaQqSettings {
   ownerQQ: string
   botQQ: string
@@ -148,6 +192,9 @@ export interface CetviaWorkspaceSnapshot {
   ok: boolean
   error?: string
   page?: string
+  source?: 'local' | 'external'
+  readOnly?: boolean
+  roleName?: string
   text?: string
   revision?: string
   id?: string
@@ -208,8 +255,12 @@ export interface WallpaperPropertySnapshot {
   values: WallpaperPropertyValues
 }
 
+export type CetviaSearchHit = { key: string; title: string; detail: string }
+
 export const cetvia = typeof window === 'undefined' ? undefined : (window as Window & {
   cetvia?: {
+    setFullscreenQuiet?: (enabled: boolean) => void
+    onFullscreenQuiet?: (callback: (status: { active: boolean; unavailable: boolean }) => void) => () => void
     wallpaperCurrent: () => Promise<Wallpaper | null>
     wallpaperChoose: (source: 'file' | 'workshop') => Promise<Wallpaper | null>
     wallpaperReset: () => Promise<null>
@@ -220,12 +271,19 @@ export const cetvia = typeof window === 'undefined' ? undefined : (window as Win
     profileRead: () => Promise<CetviaProfileSnapshot>
     profileSave: (input: CetviaProfileSave) => Promise<CetviaProfileSnapshot>
     profilePickAvatar: () => Promise<{ ok: boolean; canceled?: boolean; cancelled?: boolean; avatarDataUrl?: string; error?: string; reason?: string }>
+    partnerBackup?: (action: PartnerBackupAction, input?: unknown) => Promise<{ok:boolean; error?:string; canceled?:boolean; message?:string; pending?:boolean; hasCopies?:boolean; ticket?:string; summary?:PartnerBackupSummary; scope?:PartnerBackupScope}>
+    restoredAppearance?: (ack?:string) => Promise<{id:string;settings:import('@/stores/appearance').OceanSettings} | null>
     onProfileChanged: (callback: (snapshot: CetviaProfileSnapshot) => void) => () => void
     openChat: () => Promise<ChatLaunchResult>
+    searchContent?: (query: string, includeChat: boolean) => Promise<{ chats: CetviaSearchHit[] | null; stars: CetviaSearchHit[] | null } | null>
+    focusChatResult?: (key: string) => Promise<boolean>
+    onSearchShortcut?: (callback: () => void) => () => void
+    addChatDraft: (text: string, append: boolean) => Promise<'ok' | 'occupied' | 'long' | 'busy'>
     chatBounds: (bounds: ChatBounds) => void
     chatStatus: () => Promise<ChatStatus | null>
+    chatContext?: (selected?: {id:string; module?:boolean}) => Promise<ChatContext | null>
     onChatStatusChanged: (callback: (status: ChatStatus | null) => void) => () => void
-    chatGlass: (value: { tint: string; opacity: number; blur: number; transparent?: boolean }) => void
+    chatGlass: (value: { tint: string; opacity: number; blur: number; transparent?: boolean; motion?: boolean }) => void
     hideChat: () => void
     bridgeOrigin: () => Promise<string>
     consoleAccess: (preferLocal?: boolean) => Promise<CetviaConsoleAccess>
@@ -254,20 +312,31 @@ export const cetvia = typeof window === 'undefined' ? undefined : (window as Win
     qqExternalPickImage: () => Promise<CetviaToolResult>
     qqExternalSend: (input: { kind: 'private' | 'group'; targetId: string; text: string; imageId: string; requestId: string }) => Promise<CetviaExternalReceipt>
     memoryList: () => Promise<CetviaMemorySnapshot | null>
+    starMemoryRead: (key: string, origin?: boolean) => Promise<CetviaStarMemory | null>
+    chatStar: (action: 'prepare' | 'save' | 'undo' | 'close', input: Record<string, unknown>) => Promise<ChatStarResponse>
+    bridgeChatStarOrigin?: (id: string, access: { origin: string; token: string }) => Promise<{ messages: ChatStarMessage[] } | null>
+    onChatStarRequested?: (callback: (id: string) => void) => () => void
+    starMemoryCorrect: (input: { key: string; title: string; content: string; updatedAt: number }) => Promise<boolean>
     memoryEnabled: (enabled: boolean) => Promise<CetviaMemoryStatus | null>
     memoryRemember: (entry: { level: CetviaMemoryLevel; content: string; project?: string }) => Promise<boolean>
     starmapOpen: () => Promise<{ ok: boolean; url?: string; bridgeUrl?: string; owned?: boolean; code?: string; message?: string }>
-    workspaceRead: (page: string, input?: { id?: string }) => Promise<CetviaWorkspaceSnapshot>
+    workspaceRead: (page: string, input?: { id?: string; source?: 'current' | 'local' }) => Promise<CetviaWorkspaceSnapshot>
     tools: (operation: string, input?: Record<string, unknown>) => Promise<unknown>
     workspaceSave: (page: string, input: { revision: string; text?: string; id?: string; config?: Record<string, unknown> }) => Promise<CetviaWorkspaceSnapshot>
     workspaceAction: (action: string) => Promise<CetviaWorkspaceSnapshot>
     channelConnection?: (action: ChannelConnectionAction) => Promise<ChannelConnectionResult>
+    openDsh?: () => Promise<{ ok: boolean; message: string }>
     bridgeMaintenance: (action: CetviaBridgeMaintenanceAction, input: { origin: string; token: string }) =>
       Promise<{ ok: boolean; error?: string; [key: string]: unknown }>
     onboardingStatus: () => Promise<CetviaOnboardingStatus>
     distributionStep: (input: Record<string, unknown>) => Promise<{ ok: boolean; message?: string; error?: string }>
     distributionSave: () => Promise<{ ok: boolean; providerChat?: boolean; error?: string }>
-    distributionChat: (messages: { role: 'user' | 'assistant'; content: string }[]) => Promise<{ ok: boolean; message?: string; error?: string }>
+    modelHistory?: (input: { action: 'read' } | (ModelHistoryContext & { action: 'enable' | 'disable' | 'clear' })) =>
+      Promise<ModelHistoryState | { ok: false; error?: string }>
+    distributionChat: (input: { role: 'user' | 'assistant'; content: string }[] | {
+      history: { role: 'user' | 'assistant'; content: string }[]; ability?: { id: string; module?: boolean }; turn?: ModelHistoryContext & { id: string; at: number }
+    }) => Promise<{ ok: boolean; message?: string; error?: string; tool?: string; receipt?: ChatToolReceipt; verification?: string; awaitingTool?: boolean; answerId?: string; answeredAt?: number; historyWarning?: string }>
+    distributionSearchAction: (id: string, action: 'open' | 'resume', history?: ModelHistoryContext & { messageId: string }) => Promise<{ ok: boolean; message?: string; error?: string; receipt?: ChatToolReceipt; verification?: string; historyWarning?: string }>
     onboardingSave: (input: Record<string, unknown>) => Promise<CetviaOnboardingStatus>
     onboardingKeepExisting: (input: { revision: string }) => Promise<CetviaOnboardingStatus>
     onboardingProbe: (input: Record<string, unknown>) => Promise<{ ok: boolean; message?: string; reason?: string; error?: string }>

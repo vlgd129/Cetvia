@@ -8,34 +8,53 @@ const runFile = promisify(execFile)
 
 // Use the application's Windows installer record and launch its normal desktop entry point.
 // No path, command or argument comes from the renderer or the bridge configuration.
-async function openDsh() {
+async function openDsh(activate = false) {
   if (process.platform !== 'win32') return 'unavailable'
   const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
   const script = `
     $ErrorActionPreference = 'Stop'
+    $activate = ${activate === true ? '$true' : '$false'}
     $product = '1bf39983-50d0-5fe0-9ef4-cece76f67c5e'
-    foreach ($registry in @('HKCU:', 'HKLM:')) {
-      $entry = Get-ItemProperty -LiteralPath "$registry\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\$product" -ErrorAction SilentlyContinue
+    foreach ($registry in @('HKCU:\\Software', 'HKLM:\\Software', 'HKLM:\\Software\\WOW6432Node')) {
+      $entry = Get-ItemProperty -LiteralPath "$registry\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\$product" -ErrorAction SilentlyContinue
       if (!$entry -or $entry.DisplayName -notmatch '^DeepSeek Harness(?: |$)') { continue }
       $dir = $entry.InstallLocation
       if (!$dir -or $dir -notmatch '^[A-Za-z]:[\\\\/]') { continue }
       $exe = [IO.Path]::Combine($dir, 'DeepSeek Harness.exe')
-      if ($entry.DisplayIcon.Trim('"') -replace ',0$', '' -ne $exe) { continue }
+      if ((([string]$entry.DisplayIcon -replace ',0$', '').Trim('"')) -ne $exe) { continue }
       if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { continue }
       $file = Get-Item -LiteralPath $exe
       if ($file.VersionInfo.ProductName -ne 'DeepSeek Harness' -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
-      if (Get-Process -Name 'DeepSeek Harness' -ErrorAction SilentlyContinue | Where-Object Path -eq $exe) { 'running'; exit }
-      Start-Process -FilePath $exe -WorkingDirectory $dir
-      'started'; exit
+      function Get-DshProcess {
+        Get-Process -Name 'DeepSeek Harness' -ErrorAction SilentlyContinue | Where-Object Path -eq $exe
+      }
+      $running = @(Get-DshProcess).Count -gt 0
+      if ($running -and !$activate) { 'running'; exit }
+      # Its single-instance entry restores the primary window even when it is in the tray.
+      $launch = Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru
+      if (!$activate) { 'started'; exit }
+      if ($running) { [void]$launch.WaitForExit(2500) }
+      for ($i = 0; $i -lt 24; $i++) {
+        $instances = @(Get-DshProcess)
+        if ($launch.HasExited -and $launch.ExitCode -ne 0) { 'failed'; exit }
+        if ($instances | Where-Object { $_.MainWindowHandle -ne 0 }) {
+          if ($running) { 'activated' } else { 'started' }
+          exit
+        }
+        if ($launch.HasExited -and !$instances.Count) { 'failed'; exit }
+        Start-Sleep -Milliseconds 250
+      }
+      if (@(Get-DshProcess).Count) { 'pending' } else { 'failed' }
+      exit
     }
     'unavailable'
   `
   try {
-    const { stdout } = await runFile(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
-      { windowsHide: true, timeout: 6000, maxBuffer: 4096 })
+    const { stdout } = await runFile(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand',
+      Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, timeout: 14000, maxBuffer: 16384 })
     const status = stdout.trim()
-    return ['started', 'running'].includes(status) ? status : 'unavailable'
-  } catch { return 'unavailable' }
+    return ['started', 'running', 'activated', 'pending', 'unavailable'].includes(status) ? status : 'failed'
+  } catch { return 'failed' }
 }
 
 function pairingRow(pair, knownMap) {
@@ -55,6 +74,22 @@ function pairingRow(pair, knownMap) {
 
 function createChannelConnection({ bridge, pairing, ensureDsh = openDsh, wait = delay }) {
   let active
+  let opening
+  function openDesktop() {
+    if (!opening) {
+      opening = Promise.resolve().then(() => ensureDsh(true)).then(status => {
+        switch (status) {
+          case 'activated': return { ok: true, message: '已请 DSH 显示现有窗口。' }
+          case 'started': return { ok: true, message: 'DSH 窗口已打开。' }
+          case 'pending': return { ok: false, message: 'DSH 进程已运行，窗口尚未就绪。请稍等片刻再试。' }
+          case 'unavailable': return { ok: false, message: '未找到本机安装的 DeepSeek Harness。请检查 DSH 安装位置或从开始菜单打开。' }
+          default: throw new Error('DSH launch failed')
+        }
+      }).catch(() => ({ ok: false, message: 'DSH 启动未完成。请从开始菜单打开 DeepSeek Harness，检查能否正常启动。' }))
+        .finally(() => { opening = undefined })
+    }
+    return opening
+  }
   async function run(action) {
     const actions = []
     let live = await bridge.inspect()
@@ -82,9 +117,10 @@ function createChannelConnection({ bridge, pairing, ensureDsh = openDsh, wait = 
       (action === 'connect' && live.dsh?.state === 'error'))
     if (shouldOpen) {
       const desktop = await ensureDsh()
-      if (desktop === 'unavailable') actions.push('请从 Windows 开始菜单打开 DeepSeek Harness。')
+      const launched = desktop === 'started' || desktop === 'running'
+      if (!launched) actions.push('请从 Windows 开始菜单打开 DeepSeek Harness。')
       if (desktop === 'started') actions.push('已打开 DeepSeek Harness。')
-      if (desktop !== 'unavailable' && (pair.state === 'offline' || live.dsh?.state === 'error')) {
+      if (launched && (pair.state === 'offline' || live.dsh?.state === 'error')) {
         // The production bridge checks its own DSH connection at five-second intervals.
         await wait(5500)
         live = await bridge.inspect()
@@ -130,7 +166,7 @@ function createChannelConnection({ bridge, pairing, ensureDsh = openDsh, wait = 
     active = { action, promise }
     return promise
   }
-  return { execute }
+  return { execute, openDesktop }
 }
 
 module.exports = { createChannelConnection, openDsh }

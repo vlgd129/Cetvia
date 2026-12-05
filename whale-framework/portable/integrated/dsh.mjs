@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { lstat, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import receipts from '../chat/tool-receipts.cjs';
 import { presetId as trustedId, presetName as trustedName, presetDocument as trustedDocument } from './profile.mjs';
 
 const MAX_RPC_BYTES = 2 * 1024 * 1024;
@@ -122,11 +123,12 @@ function visibleTurns(events) {
   for (const event of events) {
     if (event.type === 'turn/start') {
       const turn = event.data?.turn;
-      current = Number.isSafeInteger(turn) && turn > 0 ? { turn, users: [], assistants: [], end: null } : undefined;
+      current = Number.isSafeInteger(turn) && turn > 0 ? { turn, users: [], assistants: [], end: null, receipts: receipts.createTurnReceipts() } : undefined;
       if (current) turns.push(current);
       continue;
     }
     if (!current || current.end) continue;
+    if (current.users.length === 1 && (event.data?.turn === undefined || event.data.turn === current.turn)) current.receipts.observe(event);
     if (event.type === 'user/message' && event.data?.source?.kind === 'user') {
       current.users.push(event);
     } else if (event.type === 'assistant/message' && event.data?.turn === current.turn && current.users.length) {
@@ -359,7 +361,9 @@ export function createDshClient(config = {}, { fetchImpl = globalThis.fetch } = 
           turn.end?.data?.reason?.kind !== 'completed' || !Number.isFinite(turn.end.time) ||
           turnsForRequest(turns, requestId).length !== 1) continue;
       const text = turnText(turn);
-      if (text) rows.push({ id: String(turn.end.seq), role: 'assistant', text, at: turn.end.time, requestId });
+      const toolReceipts = turn.receipts.list();
+      if (text) rows.push({ id: String(turn.end.seq), role: 'assistant', text, at: turn.end.time, requestId,
+        ...(toolReceipts.length ? { toolReceipts } : {}) });
     }
     return rows.slice(-100);
   }

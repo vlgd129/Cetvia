@@ -49,6 +49,25 @@ test('uses the existing seven-layer database and responds to the live memory swi
   assert.equal(tools.invoke('memory_query').total, 3);
 });
 
+test('only the local star editor reads provenance and stale edits cannot overwrite a newer memory', t => {
+  const { memory, tools } = fixture(t);
+  memory.setEnabled(true);
+  const origin = { sessionId: 'local-session', requestId: 'current-turn', seq: 12,
+    messages: [{ role: 'user', text: '记住我喜欢雨声。', at: 1770000000000 }] };
+  const args = { level: 'user', content: '喜欢雨声' };
+  const row = tools.invoke('qq_memory_append', args, { origin });
+  assert.deepEqual(memory.read(row, { withOrigin: true }).origin, origin);
+  assert.equal(memory.read(row).origin, undefined);
+  assert.equal(tools.invoke('memory_query', {}).items[0].origin, undefined);
+  assert.equal(memory.read(memory.remember({ ...args, origin }), { withOrigin: true }).origin, null);
+  const edited = memory.update({ ...row, content: '喜欢雨天读书', title: '', project: undefined }, row.updatedAt);
+  assert.equal(edited.content, '喜欢雨天读书');
+  assert.equal(memory.update({ ...row, content: 'stale', project: undefined }, row.updatedAt), null);
+  assert.deepEqual(memory.read(row, { withOrigin: true }).origin, origin);
+  memory.setEnabled(false);
+  assert.throws(() => memory.read(row, { withOrigin: true }), { code: 'CETVIA_MEMORY_DISABLED' });
+});
+
 test('destructive tools require trusted opt-in and never partially delete IDs', t => {
   const { memory, tools } = fixture(t);
   memory.setEnabled(true);

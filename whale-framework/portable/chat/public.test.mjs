@@ -5,12 +5,26 @@ import { createContext, runInContext } from 'node:vm';
 
 const source = await readFile(new URL('public/app.js', import.meta.url), 'utf8');
 
+test('keeps a verified tool receipt with the reply and rerenders a changed result', async () => {
+  const receipt = { name: 'dy_search', label: '抖音搜索', summary: '找到 3 条' };
+  const state = { connected: true, busy: false, messages: [
+    { id: 'reply', role: 'assistant', text: '回复', panelScoped: true, toolReceipts: [receipt] }
+  ] };
+  const f = await fixture('existing-bridge', state);
+  const details = () => f.element('messages').children[0].children[1].children.find(child => child.tagName === 'details');
+  assert.equal(details().children[0].textContent, '抖音搜索 · 找到 3 条');
+  assert.equal(details().children[1].children[0].children[0].textContent, 'dy_search');
+  state.messages = [{ ...state.messages[0], toolReceipts: [{ ...receipt, summary: '需要网页验证' }] }];
+  await f.refresh();
+  assert.equal(details().children[0].textContent, '抖音搜索 · 需要网页验证');
+});
+
 async function fixture(chatMode, state) {
   const elements = new Map();
   const windowEvents = new Map();
   const documentEvents = new Map();
   const scheduled = [];
-  const requests = [];
+  const requests = [], sent = [];
   let now = Date.now();
   class ClockDate extends Date { static now() { return now; } }
   const domNode = (tagName = '') => ({
@@ -60,10 +74,10 @@ async function fixture(chatMode, state) {
     matchMedia: () => ({ matches: false }), Date: ClockDate,
     setTimeout: (callback, delay) => { scheduled.push({ callback, delay }); return scheduled.length; },
     clearTimeout() {}, AbortSignal, AbortController,
-    fetch: async path => {
+    fetch: async (path, params) => {
       requests.push(path);
       if (path === '/chat/api/avatars') return { ok: true, json: async () => ({ ok: true, ...avatars }) };
-      if (path === '/chat/api/send') sendCount++;
+      if (path === '/chat/api/send') { sendCount++; sent.push(JSON.parse(params.body).text); }
       const response = path === '/chat/api/send' ? sendResponse : { status: 200, data: { ok: true, messages: [], ...state } };
       return { status: response.status, json: async () => response.data };
     },
@@ -73,6 +87,7 @@ async function fixture(chatMode, state) {
   return {
     element,
     requests,
+    sent,
     scheduled,
     advance: ms => { now += ms; },
     event: (name, hidden) => {
@@ -113,6 +128,25 @@ test('existing bridge hides bundled setup and distinguishes delivery from reply'
   await refresh();
   assert.equal(element('connection').textContent, '本机伙伴未连接');
   assert.match(element('notice-text').textContent, /本机桥接未运行/);
+});
+
+test('verified search actions keep the composer and issue only a ticket-scoped request', async () => {
+  const ticket = '70225d01-e6b5-4242-b5f8-347aa50c472e';
+  const now = Date.now();
+  for (const [index, tool] of [[0, 'dy_login'], [1, 'dy_search']]) {
+    const state = { chatMode: 'existing-bridge', connected: true, busy: false, messages: [
+      { id: 'request', panelScoped: true, role: 'user', text: '在抖音找鲸鱼视频，再发给别人', at: now - 10 },
+      { id: 'reply', panelScoped: true, role: 'assistant', text: '抖音要求验证。', at: now, searchTicket: ticket },
+    ] };
+    const { element, sent } = await fixture('existing-bridge', state);
+    element('draft').value = '尚未发送的普通草稿';
+    const button = element('messages').children[1].children[1].children[2].children[index];
+    await button.listeners.click();
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].includes(tool) && sent[0].includes(ticket));
+    assert.ok(!sent[0].includes('发给别人'));
+    assert.equal(element('draft').value, '尚未发送的普通草稿');
+  }
 });
 
 test('repeated Enter event during a send creates one submit and one request', async () => {

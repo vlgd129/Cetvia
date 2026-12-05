@@ -281,7 +281,7 @@ function createGateway({ dataDir, mode = 'bundled', port = 3342, builtinDir = pa
       requireItem(id)
       requireEnabled(item)
       if (caller === 'model') {
-        if (!canPublish(item)) throw error('not_model_callable', '小鲸可调用沙盒内的无权限计算模块。', 403)
+        if (!canPublish(item)) throw error('not_model_callable', '可调用的计算模块必须在沙盒内运行且无需权限。', 403)
         requireFingerprint(item, { fingerprint: requestedFingerprint })
       }
       if (item.problem) throw error(item.broken, item.problem, 409)

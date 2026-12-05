@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, lstatSync, openSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import memoryPaths from './memory-path.cjs';
 
 const extraColumns = Object.freeze({
   soul: '',
@@ -69,7 +70,7 @@ function databaseFile(local, databasePath) {
 
   const legacy = path.join(directory, 'memory.db');
   const profile = path.join(directory, 'desktop', 'profile', 'memory.db');
-  const file = databasePath ?? legacy;
+  const file = databasePath ?? memoryPaths.resolveCetviaMemoryPath({ local: directory });
   if (typeof file !== 'string' || ![legacy, profile].some(candidate => !path.relative(candidate, file))) {
     throw failure('CETVIA_MEMORY_PATH_INVALID');
   }
@@ -153,6 +154,46 @@ function fromRow(row) {
   };
 }
 
+// Older databases already have source_session. Only records tagged by the local
+// chat runtime are conversation snapshots; arbitrary legacy session names stay opaque.
+const originPrefix = 'cetvia-chat:v1:';
+const starPrefix = 'cetvia-star:v1:';
+const starKey = /^msg-[a-f0-9]{48}$/;
+function validStarMessage(row) {
+  return row && ['user', 'assistant'].includes(row.role) && Number.isSafeInteger(row.at) && row.at >= 0 &&
+    typeof row.text === 'string' && row.text.trim().length > 0 && row.text.length <= 60000;
+}
+function validStarOrigin(value) {
+  return value && starKey.test(value.key) && typeof value.stamp === 'string' && /^[a-f0-9-]{36}$/.test(value.stamp) &&
+    Array.isArray(value.messages) && value.messages.length >= 1 && value.messages.length <= 2 &&
+    value.messages.every(validStarMessage) && (value.messages.length === 1 ||
+      (value.messages[0].role === 'user' && value.messages[1].role === 'assistant'));
+}
+function validOrigin(value) {
+  const id = /^[A-Za-z0-9_-]{1,128}$/;
+  const message = row => row && ['user', 'assistant'].includes(row.role) &&
+    Number.isSafeInteger(row.at) && row.at > 0 && typeof row.text === 'string' &&
+    row.text.trim().length > 0 && row.text.length <= 4000;
+  return value && typeof value.sessionId === 'string' && id.test(value.sessionId) &&
+    typeof value.requestId === 'string' && id.test(value.requestId) &&
+    Number.isSafeInteger(value.seq) && value.seq >= 0 &&
+    Array.isArray(value.messages) && value.messages.length > 0 && value.messages.length <= 3 &&
+    value.messages.every(message) && value.messages.at(-1).role === 'user';
+}
+
+function readOrigin(serialized) {
+  if (typeof serialized !== 'string' || serialized.length > 75000) return null;
+  try {
+    if (serialized.startsWith(starPrefix)) {
+      const value = JSON.parse(serialized.slice(starPrefix.length));
+      return validStarOrigin(value) ? value : null;
+    }
+    if (!serialized.startsWith(originPrefix)) return null;
+    const value = JSON.parse(serialized.slice(originPrefix.length));
+    return validOrigin(value) ? value : null;
+  } catch { return null; }
+}
+
 export function createCetviaMemory({ local, databasePath }) {
   const file = databaseFile(local, databasePath);
   const empty = plainFile(file, true).size === 0;
@@ -227,7 +268,7 @@ export function createCetviaMemory({ local, databasePath }) {
     return { enabled: on, items, layers, total };
   }
 
-  function remember({ level, content, title, project, importance = 1 }) {
+  function remember({ level, content, title, project, importance = 1 }, origin) {
     if (!enabled()) throw failure('CETVIA_MEMORY_DISABLED');
     assertLevel(level);
     if (!Number.isInteger(importance) || importance < 1 || importance > 10) throw failure('CETVIA_MEMORY_INPUT_INVALID');
@@ -240,24 +281,26 @@ export function createCetviaMemory({ local, databasePath }) {
     const columns = projectName ? ', project' : '';
     const values = projectName ? ', ?' : '';
     const result = db.prepare('INSERT INTO ' + level +
-      ' (id, title, content, importance, created_at, updated_at' + columns + ')' +
-      ' SELECT ?, ?, ?, ?, ?, ?' + values + ' WHERE (SELECT enabled FROM cetvia_memory_settings WHERE id = 1) = 1')
-      .run(id, cleanTitle, cleanContent, importance, now, now, ...(projectName ? [projectName] : []));
+      ' (id, title, content, importance, created_at, updated_at, source_session' + columns + ')' +
+      ' SELECT ?, ?, ?, ?, ?, ?, ?' + values + ' WHERE (SELECT enabled FROM cetvia_memory_settings WHERE id = 1) = 1')
+      .run(id, cleanTitle, cleanContent, importance, now, now, validOrigin(origin) ? originPrefix + JSON.stringify(origin) : null,
+        ...(projectName ? [projectName] : []));
     if (result.changes !== 1) throw failure('CETVIA_MEMORY_DISABLED');
     return fromRow({ id, level, title: cleanTitle, content: cleanContent, importance, project: projectName,
       created_at: now, updated_at: now });
   }
 
-  function read({ level, id }) {
+  function read({ level, id }, { withOrigin = false } = {}) {
     validateSelection(level, id);
     if (!enabled()) throw failure('CETVIA_MEMORY_DISABLED');
     const project = levelsWithoutProject.has(level) ? 'NULL AS project' : 'project';
     const row = db.prepare('SELECT id, title, content, importance, ' + project +
-      ', created_at, updated_at FROM ' + level + " WHERE id = ? AND status = 'active'").get(id);
-    return row ? fromRow({ ...row, level }) : null;
+      (withOrigin ? ', source_session' : '') + ', created_at, updated_at FROM ' + level + " WHERE id = ? AND status = 'active'").get(id);
+    if (!row) return null;
+    return { ...fromRow({ ...row, level }), ...(withOrigin ? { origin: readOrigin(row.source_session) } : {}) };
   }
 
-  function update({ level, id, content, title, project, importance }) {
+  function update({ level, id, content, title, project, importance }, expectedUpdatedAt) {
     validateSelection(level, id);
     if (!enabled()) throw failure('CETVIA_MEMORY_DISABLED');
     const fields = [];
@@ -276,11 +319,15 @@ export function createCetviaMemory({ local, databasePath }) {
       add('importance', importance);
     }
     if (!fields.length) throw failure('CETVIA_MEMORY_INPUT_INVALID');
-    add('updated_at', Date.now());
+    if (expectedUpdatedAt !== undefined && !Number.isSafeInteger(expectedUpdatedAt)) throw failure('CETVIA_MEMORY_INPUT_INVALID');
+    fields.push('updated_at = max(updated_at + 1, ?)');
+    values.push(Date.now());
     const projectColumn = levelsWithoutProject.has(level) ? 'NULL AS project' : 'project';
     const row = db.prepare('UPDATE ' + level + ' SET ' + fields.join(', ') +
       " WHERE id = ? AND status = 'active' AND (SELECT enabled FROM cetvia_memory_settings WHERE id = 1) = 1" +
-      ' RETURNING id, title, content, importance, ' + projectColumn + ', created_at, updated_at').get(...values, id);
+      (expectedUpdatedAt === undefined ? '' : ' AND updated_at = ?') +
+      ' RETURNING id, title, content, importance, ' + projectColumn + ', created_at, updated_at')
+      .get(...values, id, ...(expectedUpdatedAt === undefined ? [] : [expectedUpdatedAt]));
     if (!row && !enabled()) throw failure('CETVIA_MEMORY_DISABLED');
     return row ? fromRow({ ...row, level }) : null;
   }
@@ -312,5 +359,50 @@ export function createCetviaMemory({ local, databasePath }) {
     closed = true;
   }
 
-  return { status, setEnabled, list, remember, read, update, remove, close };
+  function chatStarState(key) {
+    if (!starKey.test(key)) throw failure('CETVIA_MEMORY_INPUT_INVALID');
+    if (!enabled()) throw failure('CETVIA_MEMORY_DISABLED');
+    const row = db.prepare('SELECT status, title, source_session, created_at, updated_at FROM fact WHERE id = ?').get(key);
+    if (!row) return null;
+    const origin = readOrigin(row.source_session);
+    if (origin?.key !== key || row.status !== 'active') throw failure('CETVIA_STAR_CONFLICT');
+    return { key: 'fact:' + key, title: row.title, stamp: origin.stamp, revision: row.updated_at,
+      canUndo: row.created_at === row.updated_at, includesQuestion: origin.messages.length === 2 };
+  }
+
+  function saveChatStar({ key, title, messages, enableMemory = false }) {
+    const origin = { key, stamp: randomUUID(), messages };
+    if (!validStarOrigin(origin)) throw failure('CETVIA_MEMORY_INPUT_INVALID');
+    const serialized = starPrefix + JSON.stringify(origin);
+    if (serialized.length > 65536) throw failure('CETVIA_STAR_TOO_LONG');
+    const name = optionalText(title, maxTitleLength, true);
+    const text = messages.at(-1).text;
+    const excerpt = text.length <= maxContentLength ? text : text.slice(0, maxContentLength - 1).replace(/[\uD800-\uDBFF]$/u, '') + '…';
+    const content = optionalText(excerpt, maxContentLength, true);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (enableMemory === true) db.prepare('UPDATE cetvia_memory_settings SET enabled = 1 WHERE id = 1').run();
+      let state = chatStarState(key);
+      if (!state) {
+        const now = Date.now();
+        db.prepare('INSERT INTO fact (id,title,content,created_at,updated_at,source_session) VALUES (?,?,?,?,?,?)')
+          .run(key, name, content, now, now, serialized);
+        state = chatStarState(key);
+      }
+      db.exec('COMMIT');
+      return state;
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+
+  function undoChatStar(key, stamp, revision) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const state = chatStarState(key);
+      if (!state?.canUndo || state.stamp !== stamp || state.revision !== revision) throw failure('CETVIA_STAR_CONFLICT');
+      db.prepare('DELETE FROM fact WHERE id = ?').run(key);
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
+
+  return { status, setEnabled, list, remember, read, update, remove, chatStarState, saveChatStar, undoChatStar, close };
 }

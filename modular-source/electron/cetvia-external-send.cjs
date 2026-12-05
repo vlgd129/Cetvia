@@ -379,4 +379,4 @@ function createExternalSender({ getAccess, fetchImpl = globalThis.fetch, mediaLi
   return Object.freeze({ send, check })
 }
 
-module.exports = { createExternalSender, readExternalAccess, readExternalImage, validateExternalImage }
+module.exports = { createExternalSender, readExternalAccess, readExternalImage, validateExternalImage, readJson, readFileBounded }

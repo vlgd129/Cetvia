@@ -125,6 +125,6 @@ test('the conversation database refuses to initialize over a QQ message database
   const inbox = new Inbox({ file, provider: 'fixture', accountId: '123' });
   inbox.close();
   const original = fs.readFileSync(file);
-  assert.throws(() => new Conversation(file), /不是小鲸本地聊天数据库/);
+  assert.throws(() => new Conversation(file), /不是 Cetvia 本地聊天数据库/);
   assert.deepEqual(fs.readFileSync(file), original);
 });

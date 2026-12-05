@@ -1,14 +1,25 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import WallpaperProperties from './WallpaperProperties.vue'
 import { flushWallpaperProperties, propertyApiAvailable } from '@/stores/wallpaperProperties'
 import {
-  chooseWallpaper, currentHour, ocean, resetOcean, resetWallpaper, retryWallpaperScene,
+  chooseWallpaper, currentHour, fullscreenQuietSupported, ocean, quietStatus, resetOcean, resetWallpaper, retryWallpaperScene,
   wallpaper, wallpaperAvailable, wallpaperPending, wallpaperSceneStatus, workshopWallpaperId,
 } from '@/stores/appearance'
 
-const props = defineProps<{ open: boolean }>()
-const emit = defineEmits<{ (e: 'close'): void }>()
+const props = defineProps<{ open: boolean; focusSection?: string }>()
+const emit = defineEmits<{ close: []; focused: [] }>()
+watch([() => props.open, () => props.focusSection], async ([open, id]) => {
+  if (!open || !id) return
+  await nextTick()
+  const section = document.getElementById(id)
+  if (section) {
+    section.tabIndex = -1
+    section.scrollIntoView({ block: 'center', behavior: 'instant' })
+    section.focus({ preventScroll: true })
+  }
+  emit('focused')
+}, { immediate: true, flush: 'post' })
 
 const wallpaperError = ref('')
 const wallpaperLabel = computed(() => wallpaper.value?.name ?? '实时海洋')
@@ -76,6 +87,11 @@ const nowLabel = computed(() => {
             <label><input v-model="ocean.surfaceMode" name="surface-mode" type="radio" value="glass" />毛玻璃</label>
             <label><input v-model="ocean.surfaceMode" name="surface-mode" type="radio" value="transparent" />透明</label>
           </div>
+          <div class="row">
+            <span id="appearance-interface-motion" class="lab">界面动效</span>
+            <button class="sw" :class="{ on: ocean.interfaceMotion }" type="button" role="switch"
+              aria-labelledby="appearance-interface-motion" :aria-checked="ocean.interfaceMotion" @click="ocean.interfaceMotion = !ocean.interfaceMotion"><i></i></button>
+          </div>
           <template v-if="ocean.surfaceMode === 'glass'">
             <label class="row color-row">
               <span class="lab">色调 <span class="color-value">{{ ocean.glassTint }}</span></span>
@@ -90,6 +106,19 @@ const nowLabel = computed(() => {
               <input v-model.number="ocean.glassBlur" type="range" min="0" max="32" step="1" />
             </label>
           </template>
+        </section>
+
+        <section v-if="fullscreenQuietSupported" aria-labelledby="quiet-title">
+          <h2 id="quiet-title">全屏应用</h2>
+          <div class="row">
+            <span id="appearance-fullscreen-quiet" class="lab">全屏时自动安静</span>
+            <button type="button" class="sw" role="switch" :class="{ on: ocean.fullscreenQuiet }"
+              aria-labelledby="appearance-fullscreen-quiet" aria-describedby="quiet-description"
+              :aria-checked="ocean.fullscreenQuiet" @click="ocean.fullscreenQuiet = !ocean.fullscreenQuiet"><i></i></button>
+          </div>
+          <p id="quiet-description" class="hint">其他应用全屏时，暂停动态壁纸和星图，收起弹幕与桌面通知。退出全屏后自动恢复。</p>
+          <p v-if="ocean.fullscreenQuiet && quietStatus.unavailable" class="error" role="status">全屏检测暂不可用，正在重试。</p>
+          <p v-else-if="quietStatus.active" class="hint" role="status">已进入全屏安静模式</p>
         </section>
 
         <section v-show="!wallpaper" aria-labelledby="ocean-title">
@@ -141,11 +170,11 @@ const nowLabel = computed(() => {
           </label>
         </section>
 
-        <div class="acts">
-          <button class="btn" type="button" @click="resetOcean(Boolean(wallpaper))">{{ wallpaper ? '恢复界面默认值' : '恢复默认参数' }}</button>
-          <button class="btn primary" type="button" @click="emit('close')">完成</button>
-        </div>
       </div>
+      <footer class="acts">
+        <button class="btn" type="button" @click="resetOcean(Boolean(wallpaper))">{{ wallpaper ? '恢复界面默认值' : '恢复默认参数' }}</button>
+        <button class="btn primary" type="button" @click="emit('close')">完成</button>
+      </footer>
     </aside>
   </div>
 </template>
@@ -155,13 +184,12 @@ const nowLabel = computed(() => {
   position: fixed;
   inset: 0;
   background: rgba(3, 12, 24, 0.45);
-  backdrop-filter: blur(2px);
   z-index: 60;
   display: flex;
   justify-content: flex-end;
 }
 .drawer {
-  width: min(374px, 100%);
+  width: min(410px, 100%);
   height: 100%;
   background: var(--wc-panel);
   backdrop-filter: var(--wc-glass-filter);
@@ -175,13 +203,17 @@ const nowLabel = computed(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 18px 12px;
+  padding: 20px 24px 16px;
   border-bottom: 1px solid rgba(150, 195, 240, 0.18);
 }
 .dw-head b {
-  font-size: 16px;
+  font-size: 21px;
+  font-weight: 600;
 }
 .x {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   border: 0;
   background: transparent;
   color: var(--wc-muted);
@@ -189,21 +221,24 @@ const nowLabel = computed(() => {
   cursor: pointer;
 }
 .x:hover {
+  background: var(--wc-warm);
   color: #fff;
 }
 .dw-body {
-  padding: 14px 18px 22px;
+  flex: 1;
+  min-height: 0;
+  padding: 18px 24px;
   overflow: auto;
 }
 .dw-body section + section {
-  margin-top: 20px;
-  padding-top: 14px;
+  margin-top: 22px;
+  padding-top: 18px;
   border-top: 1px solid rgba(150, 195, 240, 0.18);
 }
 h2 {
   margin: 0;
   color: var(--wc-ink);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
 }
 .wallpaper-name {
@@ -226,11 +261,20 @@ h2 {
   grid-column: 1 / -1;
 }
 .surface-options {
-  display: flex;
-  gap: 20px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: var(--wc-control);
+  border: 1px solid var(--wc-divider);
+  border-radius: 11px;
   margin-top: 10px;
 }
 .surface-options label {
+  justify-content: center;
+  padding: 6px 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -238,9 +282,13 @@ h2 {
   cursor: pointer;
 }
 .surface-options input {
+  width: 13px;
+  height: 13px;
   margin: 0;
-  accent-color: var(--wc-accent);
+  accent-color: var(--wc-action);
 }
+.surface-options label:has(:checked) { border-color: var(--wc-line); background: var(--wc-warm); color: var(--wc-ink); }
+.row:has(> .sw) { flex-direction: row; justify-content: space-between; align-items: center; }
 .error {
   margin: 8px 0 0;
   color: #ffd2ca;
@@ -288,7 +336,7 @@ input[type='range']::-webkit-slider-thumb {
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: linear-gradient(180deg, #9cc6f0, #5f8fd0);
+  background: var(--wc-action);
   border: 1px solid rgba(255, 255, 255, 0.5);
   cursor: pointer;
 }
@@ -323,19 +371,22 @@ button:focus-visible {
   height: 20px;
   border-radius: 50%;
   background: #dfeaf6;
-  transition: 0.16s;
+  transition: transform .16s;
 }
 .sw.on {
-  background: linear-gradient(180deg, #7ba5da, #4f7eb5);
+  background: var(--wc-action);
   border-color: rgba(190, 222, 255, 0.5);
 }
 .sw.on i {
-  left: 22px;
+  transform: translateX(20px);
+  background: var(--wc-action-ink);
 }
 .acts {
   display: flex;
   gap: 10px;
-  margin-top: 20px;
+  flex: 0 0 auto;
+  border-top: 1px solid var(--wc-divider);
+  padding: 14px 24px;
 }
 .btn {
   flex: 1;
@@ -356,8 +407,11 @@ button:focus-visible {
   cursor: wait;
 }
 .btn.primary {
-  background: linear-gradient(180deg, #7ba5da, #4f7eb5);
-  border-color: rgba(190, 222, 255, 0.45);
-  color: #fff;
+  background: var(--wc-action);
+  border-color: transparent;
+  color: var(--wc-action-ink);
+  font-weight: 600;
 }
+:global(:root[data-surface-mode='transparent']) .drawer { text-shadow: var(--wc-text-shadow); }
+@media (prefers-reduced-motion: reduce) { .sw i { transition: none; } }
 </style>

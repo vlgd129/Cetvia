@@ -6,9 +6,9 @@
   --wc-bg: #08182b;                              /* 页面底（WebGL 海洋的兜底色） */
   --wc-glass-a: 0.74;
   --wc-glass-b: 0.80;
-  --wc-glass-rgb: 30 78 124;
-  --wc-glass-deep-rgb: 16 48 82;
-  --wc-glass-solid-rgb: 22 62 100;
+  --wc-glass-rgb: 37 61 72;
+  --wc-glass-deep-rgb: 20 38 48;
+  --wc-glass-solid-rgb: 27 48 58;
   --wc-glass-blur: 16px;
   --wc-glass-filter: blur(var(--wc-glass-blur)) saturate(118%);
   --wc-panel: linear-gradient(
@@ -17,18 +17,27 @@
     rgb(var(--wc-glass-deep-rgb) / var(--wc-glass-b))
   );                                             /* 卡片：海水蓝玻璃 */
   --wc-panel-solid: rgb(var(--wc-glass-solid-rgb) / var(--wc-glass-a));
-  --wc-sidebar: linear-gradient(162deg, rgb(var(--wc-glass-solid-rgb) / var(--wc-glass-a)), rgb(var(--wc-glass-deep-rgb) / var(--wc-glass-b)));
-  --wc-warm: rgb(191 222 255 / 0.11);
-  --wc-line: rgb(166 202 235 / 0.23);
-  --wc-top-surface: rgb(var(--wc-glass-deep-rgb) / var(--wc-glass-a));
-  --wc-focus: #b6ddff;
+  --wc-sidebar: linear-gradient(162deg, rgb(var(--wc-glass-solid-rgb) / var(--wc-glass-a)), rgb(var(--wc-glass-deep-rgb) / var(--wc-glass-b))), linear-gradient(135deg, rgb(6 15 20 / .48), transparent);
+  --wc-warm: rgb(173 225 235 / .09);
+  --wc-line: rgb(201 220 221 / .20);
+  --wc-divider: rgb(175 211 227 / .14);
+  --wc-control: rgb(8 26 37 / .32);
+  --wc-action: #b6eadc;
+  --wc-champagne: #ebd7a9;
+  --wc-display: "Iowan Old Style", "Palatino Linotype", Georgia, "STZhongsong", "SimSun", serif;
+  --wc-action-ink: #0a3339;
+  --wc-alert-ink: #f5d6a5;
+  --wc-alert-bg: #332e26ed;
+  --wc-alert-line: #bea27166;
+  --wc-top-surface: linear-gradient(105deg, rgb(var(--wc-glass-deep-rgb) / var(--wc-glass-b)), rgb(var(--wc-glass-deep-rgb) / var(--wc-glass-a)));
+  --wc-focus: #b6eee6;
   --wc-text-shadow: 0 1px 3px rgb(4 13 23 / .7);
 
   /* 文字 */
-  --wc-ink: #eaf3ff;                             /* 文字主 */
-  --wc-ink-2: #cce0f1;
-  --wc-muted: #aec8de;
-  --wc-muted-2: #a0bad1;
+  --wc-ink: #f1f7f9;
+  --wc-ink-2: #d7e6eb;
+  --wc-muted: #b6ced8;
+  --wc-muted-2: #abc2cc;
 
   /* 强调蓝 */
   --wc-accent: #6f9bd4;
@@ -41,12 +50,12 @@
   --wc-danger: #e2706b;
 
   /* 圆角 */
-  --wc-radius-lg: 14px;
-  --wc-radius-md: 10px;
+  --wc-radius-lg: 20px;
+  --wc-radius-md: 13px;
   --wc-radius-sm: 8px;
 
   /* 阴影（深底上用黑色阴影 + 内描边提亮） */
-  --wc-shadow: 0 1px 0 rgb(240 249 255 / 0.05) inset, 0 9px 24px rgb(3 12 22 / 0.23);
+  --wc-shadow: inset 0 1px rgb(228 251 249 / .055), 0 6px 22px rgb(3 17 29 / .16);
   --wc-shadow-pop: 0 14px 48px rgba(0, 0, 0, 0.45);
 
   /* 统一字号阶梯 */
@@ -59,7 +68,8 @@
 
   /* 布局 */
   --wc-sidebar-w: 224px;
-  --wc-content-gutter: clamp(16px, 2.5vw, 34px);
+  --wc-content-gutter: clamp(16px, 3.1vw, 46px);
+  --wc-font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
 }
 
 :root[data-surface-mode='transparent'] {
@@ -70,9 +80,15 @@
   --wc-top-surface: transparent;
   --wc-shadow: none;
   --wc-text-shadow: 0 1px 2px #07131f, 0 0 8px #07131f;
+  --wc-control: rgb(10 23 33 / .13);
 }
 
 :where(a, button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--wc-focus);
   outline-offset: 3px;
 }
+
+:root { color-scheme: dark; }
+:where(button, input, textarea, select) { font-family: inherit; }
+:where(button, a) { touch-action: manipulation; }
+::selection { background: #a9e4dd; color: #0c3238; }

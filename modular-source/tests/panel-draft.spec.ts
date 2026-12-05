@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRenderer, nextTick, ssrContextKey, type Component } from 'vue'
+import { mountPanel as mount, unmountPanels } from './support/mountPanel'
 import { createDraftRead } from '../src/api/panelDraft'
 import { panelBackup, panelConn, panelFeatures, panelFeaturesSave, panelHealth, panelHealthRun, panelLogs,
   panelParams, panelRestartFromMaintenance, panelStartManagedSnowluma, panelWhitelist, rolesContent, rolesUpdate } from '../src/api/endpoints'
@@ -99,40 +99,8 @@ describe('bridge maintenance', () => {
   })
 })
 
-interface HostNode { parent: HostNode | null; children: HostNode[]; text: string }
-const node = (): HostNode => ({ parent: null, children: [], text: '' })
-const renderer = createRenderer<HostNode, HostNode>({
-  createElement: node, createText: node, createComment: node,
-  parentNode: element => element.parent,
-  nextSibling: element => element.parent?.children[element.parent.children.indexOf(element) + 1] ?? null,
-  insert(element, parent, before) {
-    if (element.parent) element.parent.children.splice(element.parent.children.indexOf(element), 1)
-    element.parent = parent
-    const index = before ? parent.children.indexOf(before) : -1
-    if (index < 0) parent.children.push(element)
-    else parent.children.splice(index, 0, element)
-  },
-  remove(element) {
-    if (element.parent) element.parent.children.splice(element.parent.children.indexOf(element), 1)
-    element.parent = null
-  },
-  setText(element, text) { element.text = text },
-  setElementText(element, text) { element.text = text; element.children = [] },
-  patchProp() {},
-})
-const mounted: Array<ReturnType<typeof renderer.createApp>> = []
 beforeEach(() => applyProfile({ ok: true, profile: { name: '合成显示名', subtitle: '', birthday: '', avatar: '' }, roleName: '合成人格文件' }))
-afterEach(() => { for (const app of mounted.splice(0)) app.unmount(); vi.resetAllMocks(); vi.unstubAllGlobals() })
-async function mount(component: Component) {
-  const app = renderer.createApp({ ...component as object, render: () => null })
-  app.provide(ssrContextKey, { modules: new Set() })
-  mounted.push(app)
-  app.mount(node())
-  await nextTick()
-  await new Promise(resolve => setImmediate(resolve))
-  // These tests operate the real compiled SFC setup rather than duplicating its load function.
-  return app._instance!.setupState as Record<string, any>
-}
+afterEach(() => { unmountPanels(); vi.resetAllMocks(); vi.unstubAllGlobals() })
 
 describe('delayed panel refresh preserves edits made while the request is in flight', () => {
   it('personality text survives a delayed refresh and its last saved baseline remains intact', async () => {

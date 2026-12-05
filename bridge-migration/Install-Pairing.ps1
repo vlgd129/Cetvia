@@ -40,6 +40,10 @@ function Get-SourceRevision([string]$Directory) {
     $items = @(Get-ChildItem -LiteralPath $Directory -File -Force | Where-Object {
         $_.Name -in 'package.json','client.js','cordis.patch.yml' -or $_.Extension -eq '.cjs'
     } | Sort-Object Name)
+    if ($Directory -eq [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'pairing'))) {
+        $items = @($items; Get-Item -LiteralPath (Join-Path $PSScriptRoot '../whale-framework/portable/chat/tool-receipts.cjs'),
+            (Join-Path $PSScriptRoot 'console-receipts.cjs')) | Sort-Object Name
+    }
     foreach ($required in 'index.cjs','connection.cjs','client.js','package.json','cordis.patch.yml') {
         if ($required -notin $items.Name) { throw "Incomplete plugin, missing $required" }
     }

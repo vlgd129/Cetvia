@@ -170,6 +170,7 @@ function createWallpaperSceneHost({
   width = 1920,
   height = 1080,
   position,
+  desktopHelper,
   invoke = execFileAsync,
   env = process.env,
 } = {}) {
@@ -217,6 +218,18 @@ function createWallpaperSceneHost({
         ])
         active = { executable, windowName, projectPath: scene.projectPath }
         return { windowName, projectPath: scene.projectPath, title: scene.title }
+      })
+    },
+    background(windowName, sourceId) {
+      return serialize(async () => {
+        if (!active || active.windowName !== windowName) throw Error('壁纸播放窗口已更改，请重试。')
+        const handle = /^window:([1-9][0-9]*):[0-9]+$/.exec(sourceId)?.[1]
+        if (!handle) throw Error('无法识别 Wallpaper Engine 场景窗口。')
+        try {
+          await invoke(desktopHelper, ['background-scene', windowName, handle, active.executable])
+        } catch (error) {
+          throw new Error('无法将 Wallpaper Engine 场景窗口移到后台。', { cause: error })
+        }
       })
     },
     applyProperties(windowName, values) {

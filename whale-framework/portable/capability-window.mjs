@@ -212,7 +212,7 @@ function interactionReceipt(reply) {
 }
 
 function textSegment(text) {
-  return { type: 'text', data: { text: '[小鲸验收 ' + runId + '] ' + text } };
+  return { type: 'text', data: { text: '[Cetvia 验收 ' + runId + '] ' + text } };
 }
 
 function mediaSegment(type, bytes) {
@@ -252,7 +252,7 @@ async function runChecks(client, config, image, voice) {
   await step('C7', async () => receipt(await privately([{ type: 'reply', data: { id: original } }, textSegment('C7 引用')], 'C7')));
   await step('C8', async () => {
     const messages = [1, 2, 3].map(index => ({
-      type: 'node', data: { name: '小鲸验收', uin: self, content: [textSegment('C8 节点 ' + index)] }
+      type: 'node', data: { name: 'Cetvia 验收', uin: self, content: [textSegment('C8 节点 ' + index)] }
     }));
     return receipt(await client.dispatch('send_private_forward_msg', { user_id: peer, messages }, 'C8'));
   });

@@ -35,7 +35,7 @@ export class PairedSessionClient {
   }
 
   requireSession(id) {
-    if (!this.authorized.has(id)) throw Error('请在 DSH 的「Cetvia 本机配对」中授权这个小鲸会话。');
+    if (!this.authorized.has(id)) throw Error('请在 DSH 的「Cetvia 本机配对」中授权此会话。');
   }
 
   async poll(id, streamId, cursor, signal) {

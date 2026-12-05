@@ -1,24 +1,54 @@
-.tool-registry { max-width: 1040px; color: var(--wc-ink); }
+.tool-registry { min-width: 0; color: var(--wc-ink); text-shadow: var(--wc-text-shadow); }
+.tool-registry .catalog-header { position: relative; isolation: isolate; align-content: center; min-height: 126px; }
+.tool-registry .catalog-header h2 { font: 600 clamp(27px, 3.2cqi, 40px)/1.25 var(--wc-display); letter-spacing: .015em; }
+.catalog-sky {
+  position: absolute; pointer-events: none; z-index: -1; inset: 0; overflow: hidden;
+  border-radius: inherit;
+  background: linear-gradient(95deg, rgb(9 25 33 / .94) 3%, rgb(12 33 44 / .8) 39%, rgb(24 48 56 / .13) 77%, rgb(8 22 29 / .65)),
+    url('../../../cetviabridge/starmap/deep-sky.webp') center 44% / cover;
+}
+.catalog-sky::before, .catalog-sky::after, .catalog-sky i {
+  content: ''; position: absolute; border-radius: 50%; pointer-events: none;
+}
+.catalog-sky::before {
+  right: 7%; top: 43%; width: min(42%, 360px); aspect-ratio: 1;
+  background: radial-gradient(ellipse at 28% 2%, #bdc6ad 0%, #7a978e 3%, #2b4952 13%, #172d3b 35%, #111f2b 75%);
+  box-shadow: -1px -1px 1px #d8ddbe, -4px -3px 16px rgb(171 230 216 / .25);
+}
+.catalog-sky::after, .catalog-sky i {
+  width: 49%; height: 48%; right: 2%; top: 52%; transform: rotate(-17deg);
+  border: 1px solid rgb(244 218 168 / .47); border-inline-color: rgb(238 220 181 / .15);
+}
+.catalog-sky i { width: 52%; right: .5%; height: 55%; top: 50%; opacity: .4; }
+html[data-surface-mode='transparent'] .catalog-sky { background: none; }
+html[data-surface-mode='transparent'] .catalog-sky::before { opacity: .24; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-interface-motion='on'] .catalog-sky::after { animation: catalog-orbit 1100ms cubic-bezier(.22,.72,.23,1) both; }
+}
+@keyframes catalog-orbit { from { transform: rotate(-21deg) translateX(12px); opacity: .1; } to { transform: rotate(-17deg); opacity: 1; } }
 .tool-registry h2, .tool-registry h3, .tool-registry p { margin: 0; }
-.tool-registry h2 { font-size: 20px; line-height: 1.5; }
-.tool-registry h3 { font-size: 15px; }
+.tool-registry h2 { font-size: clamp(20px, 2.6cqi, 25px); font-weight: 650; letter-spacing: -.025em; line-height: 1.4; }
+.tool-registry h3 { font-size: 15px; font-weight: 650; line-height: 1.45; }
 .tool-registry .tool-head, .tool-registry .tool-bar, .tool-registry .module-heading, .tool-registry .module-foot, .tool-registry .detail-actions {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
 }
 .tool-registry .service-mode { color: var(--wc-muted); font-size: 12px; }
 .tool-registry .tool-head > .subtle { margin-left: auto; }
-.tool-registry .tool-bar { margin: 16px 0; }
+.tool-registry .tool-bar { margin: 14px 0 16px; }
 .tool-registry .tool-bar input { flex: 1; min-width: min(100%, 160px); }
-.tool-registry .tool-surface { padding: 17px 19px; background: var(--wc-panel); backdrop-filter: var(--wc-glass-filter); border: 1px solid var(--wc-line); border-radius: var(--wc-radius-lg); }
+.tool-registry .tool-surface { padding: clamp(16px, 2cqi, 22px); background: var(--wc-panel); backdrop-filter: var(--wc-glass-filter); border: 1px solid var(--wc-line); border-radius: var(--wc-radius-lg); }
 .tool-registry .tool-button, .tool-registry input, .tool-registry select, .tool-registry textarea {
   box-sizing: border-box; min-width: 0; border: 1px solid var(--wc-line); border-radius: var(--wc-radius-sm);
   background: var(--wc-panel-solid); color: var(--wc-ink); font: inherit; padding: 6px 12px;
 }
 .tool-registry select { color-scheme: dark; }
+.tool-registry :is(.tool-button, input[type="search"], select) { min-height: 34px; font-size: 13px; }
+.tool-registry input[type="search"] { padding-inline: 14px; }
+.tool-registry input[type="search"]::placeholder { color: var(--wc-muted); opacity: 1; }
 .tool-registry .tool-button { cursor: pointer; width: fit-content; }
 .tool-registry .tool-button.primary { border-color: var(--wc-accent); }
 .tool-registry .tool-button.danger { color: var(--wc-danger); }
-.tool-registry .tool-button:hover, .tool-registry .module-card:hover { border-color: var(--wc-accent); }
+.tool-registry .tool-button:hover:not(:disabled), .tool-registry button.module-card:hover { border-color: var(--wc-accent); }
 .tool-registry .tool-button:disabled { cursor: default; opacity: .5; }
 .tool-registry :is(button, input, select, textarea, pre):focus-visible { outline: 2px solid var(--wc-accent-2); outline-offset: 2px; }
 .tool-registry .tool-note, .tool-registry small, .tool-registry .module-summary { color: var(--wc-muted); }
@@ -27,17 +57,17 @@
 .tool-registry .settings { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; margin: 12px 0; }
 .tool-registry label { display: grid; gap: 5px; }
 .tool-registry .service-fallback, .tool-registry .module-detail { display: grid; gap: 12px; }
-.tool-registry .module-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 245px), 1fr)); gap: 12px; }
+.tool-registry .module-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 255px), 1fr)); gap: 12px; }
 .tool-registry .module-card { display: flex; flex-direction: column; gap: 8px; align-items: stretch; min-height: 145px; overflow-wrap: anywhere; color: inherit; text-align: left; font: inherit; cursor: pointer; }
-.tool-registry .module-heading { gap: 8px; }
+.tool-registry .module-heading { gap: 10px; }
 .tool-registry .module-icon { font-size: 21px; line-height: 1.4; }
 .tool-registry .source, .tool-registry .module-id { font-size: 11px; }
 .tool-registry .module-heading .source { margin-left: auto; }
-.tool-registry .source { border: 1px solid var(--wc-line); border-radius: 5px; padding: 0 6px; }
+.tool-registry .source { color: var(--wc-muted); }
 .tool-registry .module-id { font-family: Consolas, monospace; color: var(--wc-muted); }
 .tool-registry .module-foot { margin-top: auto; padding-top: 5px; font-size: 12px; }
 .tool-registry .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
-.tool-registry .status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--wc-ok); }
+.tool-registry .status::before { content: ''; flex: 0 0 6px; height: 6px; border-radius: 50%; background: var(--wc-ok); }
 .tool-registry .status:is([data-state="unconfigured"],[data-state="missing_deps"])::before { background: var(--wc-warn); }
 .tool-registry .status[data-state="error"]::before { background: var(--wc-danger); }
 .tool-registry .status[data-state="disabled"]::before { background: var(--wc-muted); }
@@ -54,17 +84,19 @@
 .tool-registry .frame-prompt { padding: 12px 14px; border: 1px solid var(--wc-accent); border-radius: 8px; background: var(--wc-panel); }
 .tool-registry .frame-prompt .tool-button + .tool-button { margin-left: 8px; }
 .tool-registry pre { max-height: 300px; max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
-.ability-page { display: grid; gap: 28px; }
+.ability-page { display: grid; gap: clamp(26px, 3.8cqi, 44px); }
 .tool-registry .catalog-header {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 14px 24px;
-  padding: 19px clamp(15px, 2.4vw, 26px);
+  padding: clamp(20px, 3.2cqi, 34px);
   margin-bottom: 16px;
+  border: 1px solid var(--wc-line);
+  background: transparent;
+  backdrop-filter: none;
 }
-.tool-registry .catalog-header h2 { font-size: clamp(20px, 2.1vw, 25px); font-weight: 650; }
 .tool-registry .catalog-header p { margin-top: 2px; }
 .tool-registry .catalog-actions, .tool-registry .create-actions {
   display: flex;
@@ -74,24 +106,29 @@
 }
 .tool-registry .catalog-actions .tool-button { white-space: nowrap; }
 .tool-registry :is(.catalog-actions, .create-actions) .tool-button.primary {
-  background: color-mix(in srgb, var(--wc-accent-deep) 80%, var(--wc-panel-solid));
-  border-color: var(--wc-accent-2);
-  color: #fff;
+  background: #afe0e4;
+  border-color: #bfe9eb;
+  color: #103339;
+  text-shadow: none;
   font-weight: 650;
 }
 .tool-registry .catalog-tools { gap: 8px; }
-.tool-registry .catalog-card { gap: 9px; min-height: 158px; }
-.tool-registry .catalog-card .module-icon {
+.tool-registry .catalog-card { gap: 7px; min-height: 154px; }
+.tool-registry .module-icon {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
   border: 1px solid var(--wc-line);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--wc-accent) 20%, var(--wc-panel));
+  background: var(--wc-warm);
+  color: #b6e5e9;
+  font-size: 17px;
 }
-.tool-registry .catalog-card .module-foot { justify-content: space-between; border-top: 1px solid var(--wc-line); }
+.tool-registry .catalog-card .module-foot { justify-content: space-between; padding-top: 10px; border-top: 1px solid var(--wc-line); }
+.tool-registry .catalog-card .module-id { letter-spacing: .025em; }
+.tool-registry .catalog-card .module-summary { font-size: 13px; line-height: 1.65; }
 .tool-registry .catalog-card .status[data-state="unauthorized"]::before { background: var(--wc-warn); }
 .tool-registry .catalog-empty { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .tool-registry .import-control { position: relative; z-index: 1; }
@@ -146,12 +183,18 @@
   .tool-registry .create-meta { grid-template-columns: 1fr; }
   .tool-registry .catalog-tools input { flex-basis: 100%; }
 }
+@container features (max-width: 580px) {
+  .tool-registry .tool-bar input[type="search"] { flex-basis: 100%; }
+  .tool-registry .create-meta, .tool-registry .lookup-row { grid-template-columns: minmax(0, 1fr); }
+}
 .tool-registry .bridge-ability { cursor: default; }
-.tool-registry .bridge-ability[data-risk="high"] { border-inline-start: 3px solid var(--wc-warn); }
 .tool-registry .bridge-ability[data-risk="high"] .ability-risk { color: var(--wc-warn); font-weight: 650; }
 .tool-registry .bridge-ability .status[data-state="error"] { color: var(--wc-danger); }
 .tool-registry .bridge-ability .status { margin-left: auto; }
-.tool-registry .bridge-ability .detail-actions { margin-top: auto; }
+.tool-registry .bridge-ability .detail-actions { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--wc-line); }
+.tool-registry .bridge-ability .ability-risk { font-size: 12px; }
+.tool-registry .activity[open] .tool-note { padding-top: 5px; }
+.tool-registry .bridge-ability summary { color: var(--wc-ink-2); }
 .tool-registry .ability-policy { margin: 4px 0 12px; }
 .tool-registry .uninstall-prompt label { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
 .tool-registry .uninstall-prompt .tool-button + .tool-button { margin-left: 0; }

@@ -1,11 +1,11 @@
 // 记忆星图 · 三维分组版（纯 Canvas 2D，无外部资源，不联网）
 // 结构：中心一个主体（她），周围按「人/关系」分成若干星座团，每团有自己的光晕和标签；
 // 团内节点力导向，团与团之间只保留少量细连线，避免糊成一团。
-export function starmapGalaxyPageHtml() {
+export function starmapGalaxyPageHtml({ nameHtml = '伙伴', nameJs = '"伙伴"' } = {}) {
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>记忆星图 · 小鲸</title>
+<title>记忆星图 · ${nameHtml}</title>
 <style>
   html,body{margin:0;height:100%;background:#04060c;color:#dbe6f5;overflow:hidden;
     font:13px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;}
@@ -121,9 +121,9 @@ function retentionOf(m) {
 
 function groupKeyOf(m, persons) {
   if (persons.length) {
-    // 关于她自己的，优先归「小鲸」团（subject 常写成「主人/小鲸」这种混合）
+    // 自我记忆涉及多个人物时，优先归入伙伴的分组
     if (m.scope === 'self') {
-      const self = persons.find((x) => x.includes('小鲸') || x.includes('我'));
+      const self = persons.find((x) => x.includes(${nameJs}) || x.includes('我'));
       if (self) return 'p:' + self;
     }
     return 'p:' + persons[0];
@@ -659,7 +659,7 @@ function render() {
     ctx.beginPath(); ctx.ellipse(p.x, p.y, R * 1.18, R * 0.64, 0, 0, 6.283); ctx.stroke();
     ctx.globalAlpha = 1;
   };
-  drawCore(coreA, 'rgba(150,215,245,.95)', '小鲸', 'rgba(90,150,220,.35)');
+  drawCore(coreA, 'rgba(150,215,245,.95)', ${nameJs}, 'rgba(90,150,220,.35)');
   drawCore(coreB, 'rgba(235,200,150,.85)', '主人', 'rgba(200,150,90,.32)');
   const core = { x: (coreA.x + coreB.x) / 2, y: (coreA.y + coreB.y) / 2 };
   ctx.globalAlpha = 1;
@@ -807,7 +807,7 @@ function render() {
     n._sx = p.x; n._sy = p.y;
     // GLOW_STAR_V1：文字只在悬停时显示
   }
-  // CORE_V1：中间两颗常亮的核（主人 / 小鲸），始终最亮
+  // CORE_V1：中间两颗常亮的核（主人 / 伙伴），始终最亮
   for (const n of G.nodes) {
     if (!n.coreType || n._sx == null) continue;
     const p2 = { x: n._sx, y: n._sy };
@@ -977,7 +977,7 @@ function saveWallpaper() {
   c2.fillText(G.tsCut >= G.tsMax ? '全部记忆' : ('到 ' + fmtDate(G.tsCut) + ' 为止'), 540, 196);
   c2.font = '18px "Microsoft YaHei",sans-serif';
   c2.fillStyle = 'rgba(120,160,200,.6)';
-  c2.fillText('小鲸 · ' + projs.length + ' 颗星', 540, 1790);
+  c2.fillText(${nameJs} + ' · ' + projs.length + ' 颗星', 540, 1790);
   const a = document.createElement('a');
   a.download = '记忆星图-' + new Date().toISOString().slice(0, 10) + '.png';
   a.href = out.toDataURL('image/png');

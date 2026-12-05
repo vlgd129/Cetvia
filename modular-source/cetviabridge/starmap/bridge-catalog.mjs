@@ -38,6 +38,7 @@ export function createBridgeStarmapCatalog(db) {
   const memory = db.prepare('SELECT ' + memoryColumns + ', content FROM memories WHERE id = ?');
   const countMemories = db.prepare('SELECT COUNT(*) AS n, COUNT(CASE WHEN depth=0 THEN 1 END) AS depth0 FROM memories');
   const countMessages = db.prepare('SELECT COUNT(*) AS n, MAX(ts) AS newest FROM messages');
+  const originTable = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='cetvia_chat_stars'");
   const queries = new Map();
   let cachedStats;
 
@@ -56,16 +57,21 @@ export function createBridgeStarmapCatalog(db) {
     return value;
   }
 
-  function statements(termCount) {
-    if (queries.has(termCount)) return queries.get(termCount);
+  function statements(termCount, hasOriginTable) {
+    const key = termCount + ':' + hasOriginTable;
+    if (queries.has(key)) return queries.get(key);
+    const hasOrigin = hasOriginTable
+      ? "memories.scope='owner' AND EXISTS (SELECT 1 FROM cetvia_chat_stars WHERE memory_id=memories.id)"
+      : '0';
     const terms = Array(termCount).fill("(instr(lower(coalesce(subject,'')), lower(?)) > 0 OR instr(lower(content), lower(?)) > 0)");
     const filter = terms.length ? ' WHERE ' + terms.join(' AND ') : '';
     const value = {
       page: db.prepare(`SELECT ${memoryColumns}, substr(content, 1, ${previewLength}) AS content,
-        length(content) > ${previewLength} AS hasMoreContent FROM memories${filter} ORDER BY id DESC LIMIT ? OFFSET ?`),
+        length(content) > ${previewLength} AS hasMoreContent, ${hasOrigin} AS hasOrigin
+        FROM memories${filter} ORDER BY id DESC LIMIT ? OFFSET ?`),
       count: termCount ? db.prepare('SELECT COUNT(*) AS n FROM memories' + filter) : null,
     };
-    queries.set(termCount, value);
+    queries.set(key, value);
     return value;
   }
 
@@ -76,13 +82,13 @@ export function createBridgeStarmapCatalog(db) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const current = version();
       const counts = stats(current);
-      const sql = statements(terms.length);
+      const sql = statements(terms.length, Boolean(originTable.get()));
       const total = sql.count?.get(...bindings).n ?? counts.memories;
       // Conditional requests compare a base catalogue revision. A filtered
       // query always returns results, so changing q cannot reuse a stale view.
       const unchanged = offset === 0 && !q && revision === current;
       const rows = unchanged || offset >= total ? [] : sql.page.all(...bindings, limit, offset).map(row => ({
-        ...row, hasMoreContent: Boolean(row.hasMoreContent),
+        ...row, hasMoreContent: Boolean(row.hasMoreContent), hasOrigin: Boolean(row.hasOrigin),
       }));
       if (current !== version()) continue;
       const nextOffset = !unchanged && offset + rows.length < total ? offset + rows.length : null;

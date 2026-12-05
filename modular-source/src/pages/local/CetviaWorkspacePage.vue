@@ -4,10 +4,15 @@ import { cetvia, type CetviaWorkspaceSnapshot } from '@/cetvia'
 import { usePanelActivation } from '@/api/panelReads'
 import CetviaProfileHero from '@/components/CetviaProfileHero.vue'
 import ChannelConnectionCard from '@/components/ChannelConnectionCard.vue'
+import PartnerBackupCard from '@/components/PartnerBackupCard.vue'
 import { qqEnabled } from '@/stores/qqIntegration'
 
 const props = defineProps<{ page: string }>()
 const snapshot = ref<CetviaWorkspaceSnapshot>()
+const personaTab = ref<'current' | 'local'>('current')
+const currentSource = ref<CetviaWorkspaceSnapshot['source']>()
+const bridgeCard = ref<CetviaWorkspaceSnapshot>()
+const showLocal = computed(() => props.page !== 'persona' || personaTab.value === 'local' || currentSource.value === 'local')
 const text = ref('')
 const id = ref('')
 const privateList = ref('')
@@ -19,21 +24,18 @@ const baseline = ref('')
 const busy = ref(false)
 const notice = ref('')
 const error = ref('')
-const editable = computed(() => ['persona', 'memories', 'diary', 'letters', 'accounts', 'params'].includes(props.page) ||
+const editable = computed(() => (showLocal.value && ['persona', 'memories', 'diary', 'letters', 'accounts', 'params'].includes(props.page)) ||
   (props.page === 'funcs' && qqEnabled.value))
 const textPage = computed(() => ['persona', 'memories', 'diary', 'letters'].includes(props.page))
 const draft = () => JSON.stringify([text.value, id.value, privateList.value, groupList.value, config.value])
 const dirty = computed(() => baseline.value !== '' && baseline.value !== draft())
 const descriptions: Record<string, string> = {
-  status: '当前使用本机空白实例，数据保存在这个软件的 local 目录。',
-  persona: '你的角色档案。首次为空白模板，不含其他人的人格与记忆。',
   memories: '记录你想长期保存的文字笔记；结构化条目可在「本机记忆」管理。',
   diary: '按日期记录。选择日期后点击打开，编辑并保存到本机。',
   letters: '给自己或伙伴写信。选择已有文件，或填写一个新的文件名。',
   accounts: '只配置本机内置桥接的允许名单。首次不允许任何陌生联系人或群。',
   params: '可视化配置本机桥接。修改后重新启动内置桥接生效。',
   funcs: '本机功能开关。发送和转发默认关闭，完整配置账号后才可开启。',
-  maint: '在这里管理由 Cetvia 启动的内置服务，并查看本机日志。',
   snowluma: 'SnowLuma 由你自行安装。连接与注入的详细设置在「QQ 连接」。',
   see: '看屏幕需要本机桥接，连接后可使用屏幕共享与对话。',
   ashu: '这个入口属于已有本机主人的协作系统，新用户可以使用其他本机功能。',
@@ -52,22 +54,39 @@ function apply(data: CetviaWorkspaceSnapshot) {
 }
 async function load(force = false) {
   if (props.page === 'funcs' && !qqEnabled.value) return
-  if (!cetvia?.workspaceRead || busy.value || (!force && dirty.value)) return
-  if (force && dirty.value && !window.confirm('重新读取会替换当前未保存的草稿，继续吗？')) return
+  const visibleDraft = dirty.value && showLocal.value
+  if (!cetvia?.workspaceRead || busy.value || (!force && visibleDraft)) return
+  if (force && visibleDraft && !window.confirm('重新读取会替换当前未保存的草稿，继续吗？')) return
   const previous = draft()
   busy.value = true; error.value = ''; notice.value = ''
   try {
-    const data = await cetvia.workspaceRead(props.page, { ...(id.value ? { id: id.value } : {}) })
+    const data = await cetvia.workspaceRead(props.page, props.page === 'persona'
+      ? { source: personaTab.value } : { ...(id.value ? { id: id.value } : {}) })
+    if (props.page === 'persona' && personaTab.value === 'current') {
+      currentSource.value = data.source
+      bridgeCard.value = data.ok && data.source === 'external' ? data : undefined
+      if (!data.source && data.ok) throw Error('无法确认人格卡的来源，请重新读取。')
+    }
     if (!data.ok) throw Error(data.error || '暂时无法读取本机数据。')
+    if (data.source === 'external' || data.readOnly) return
     const unchanged = previous === draft()
-    if (unchanged) apply(data)
-  } catch (e) { error.value = (e as Error).message || '本机数据暂时不可读取。' }
+    if (unchanged && (visibleDraft || !dirty.value)) apply(data)
+  } catch (e) {
+    if (props.page === 'persona' && personaTab.value === 'current') bridgeCard.value = undefined
+    error.value = (e as Error).message || '本机数据暂时不可读取。'
+  }
   finally { busy.value = false }
 }
-const activation = usePanelActivation(() => load(), { canRefresh: () => !dirty.value })
+const activation = usePanelActivation(() => load(), { canRefresh: () => !dirty.value || !showLocal.value })
+async function selectPersona(source: 'current' | 'local') {
+  if (busy.value || personaTab.value === source) return
+  personaTab.value = source
+  error.value = ''; notice.value = ''
+  await load()
+}
 function list(value: string) { return [...new Set(value.split(/[\s,，;；]+/).filter(Boolean))] }
 async function save() {
-  if (!cetvia?.workspaceSave || busy.value || !snapshot.value?.revision) return
+  if (!editable.value || !cetvia?.workspaceSave || busy.value || !snapshot.value?.revision) return
   busy.value = true; error.value = ''; notice.value = ''
   const previous = draft()
   try {
@@ -112,9 +131,16 @@ async function openFile() {
 <template>
   <section class="workspace" :data-local-page="page">
     <CetviaProfileHero v-if="page === 'status'" />
+    <div v-if="page === 'persona' && (currentSource === 'external' || (error && !currentSource) || personaTab === 'local')" class="persona-sources" role="group" aria-label="人格卡来源">
+      <button type="button" :disabled="busy" :aria-pressed="personaTab === 'current'" @click="selectPersona('current')">当前桥接</button>
+      <button type="button" :disabled="busy" :aria-pressed="personaTab === 'local'" @click="selectPersona('local')">Cetvia 本地</button>
+    </div>
+    <div v-if="page !== 'persona'" class="mode"><b><i aria-hidden="true"></i>本机模式</b>
+      <span v-if="page === 'status' || page === 'maint'">数据保存在此安装目录的 local 中</span>
+      <span v-else-if="page !== 'funcs' || qqEnabled">{{ descriptions[page] }}</span>
+    </div>
     <ChannelConnectionCard v-if="page === 'maint'" />
-    <div class="mode"><span class="local-dot"></span><b>本机模式</b><span>数据仅保存在此安装目录的 local 中</span></div>
-    <p v-if="page !== 'funcs' || qqEnabled" class="description">{{ descriptions[page] }}</p>
+    <PartnerBackupCard v-if="page === 'maint'" />
     <div v-if="error" class="notice bad" role="alert">{{ error }}<button type="button" :disabled="busy" @click="load(true)">重新读取</button></div>
     <div v-if="notice" class="notice" role="status">{{ notice }}</div>
 
@@ -129,8 +155,16 @@ async function openFile() {
       <span>当前：{{ snapshot?.id || '正在读取' }}</span>
     </div>
 
-    <div v-if="textPage" class="card">
-      <div class="card-title"><b>{{ editorTitles[page] }}</b><span>{{ text.length }} 字 · {{ dirty ? '未保存' : '已载入' }}</span></div>
+    <template v-if="page === 'persona' && (!showLocal || !snapshot)">
+      <div v-if="!showLocal && bridgeCard" class="card">
+        <div class="card-title"><b>{{ bridgeCard.roleName }}</b><span>本机桥接 · 只读</span></div>
+        <pre class="persona-content" tabindex="0" aria-label="桥接人格卡正文">{{ bridgeCard.text }}</pre>
+      </div>
+      <div v-if="!showLocal && bridgeCard" class="actions footer"><button type="button" :disabled="busy" @click="load(true)">重新读取</button></div>
+      <p v-else-if="busy" class="muted" role="status">正在读取人格卡…</p>
+    </template>
+    <div v-else-if="textPage" class="card">
+      <div class="card-title"><b>{{ page === 'persona' ? snapshot?.roleName || '人格卡' : editorTitles[page] }}</b><span>{{ page === 'persona' ? 'Cetvia 本地 · ' : '' }}{{ text.length }} 字 · {{ dirty ? '未保存' : '已载入' }}</span></div>
       <textarea v-model="text" class="editor" :aria-label="page + '正文'" spellcheck="false" :placeholder="page === 'memories' ? '这里还没有笔记，写下第一条想记住的事情。' : '写下你的内容…'"></textarea>
     </div>
 
@@ -179,7 +213,11 @@ async function openFile() {
     <template v-else-if="page === 'maint' || page === 'status'">
       <div class="card">
         <h2>本机服务</h2>
-        <div class="status-grid"><template v-if="qqEnabled"><span>内置桥接</span><b>{{ enabledLabel(snapshot?.bridge?.bridgeHealthy) }}{{ snapshot?.bridge?.bridgeOwned ? ' · 由 Cetvia 管理' : '' }}</b></template><span>记忆星图</span><b>{{ snapshot?.starmap?.running ? '运行中' : '已停止' }} · 端口 {{ snapshot?.starmap?.port || 3336 }}</b><span>聊天服务</span><b>{{ snapshot?.chat?.state || snapshot?.chat?.status || '尚未启动' }}</b></div>
+        <dl class="service-list">
+          <div v-if="qqEnabled"><dt>内置桥接</dt><dd>{{ enabledLabel(snapshot?.bridge?.bridgeHealthy) }}<small v-if="snapshot?.bridge?.bridgeOwned">由 Cetvia 管理</small></dd></div>
+          <div><dt>记忆星图</dt><dd>{{ snapshot?.starmap?.running ? '运行中' : '已停止' }}<small>端口 {{ snapshot?.starmap?.port || 3336 }}</small></dd></div>
+          <div><dt>聊天服务</dt><dd>{{ snapshot?.chat?.state || snapshot?.chat?.status || '尚未启动' }}</dd></div>
+        </dl>
         <p v-if="qqEnabled && snapshot?.bridge?.message" class="muted">{{ snapshot.bridge.message }}</p>
         <div v-if="page === 'maint'" class="actions">
           <template v-if="qqEnabled"><button :disabled="busy" @click="service('bridge-start')">启动内置桥接</button><button :disabled="busy" @click="service('bridge-stop')">停止自有桥接</button></template>
@@ -187,25 +225,75 @@ async function openFile() {
         </div>
       </div>
       <div v-if="page === 'maint'" class="card"><h2>本机日志</h2><pre>{{ snapshot?.logs || '尚无日志。启动内置服务后，运行记录会显示在这里。' }}</pre></div>
-      <div v-else class="card"><h2>从这里开始</h2><p>在聊天页连接 DeepSeek，或查看本机记忆和星图。</p><router-link class="link" to="/local-memory">打开本机记忆</router-link><router-link class="link" to="/starmap">打开记忆星图</router-link></div>
+      <div v-else class="card"><h2>记忆</h2><router-link class="link" to="/local-memory">打开本机记忆</router-link><router-link class="link" to="/starmap">打开记忆星图</router-link></div>
     </template>
 
     <div v-else class="card unavailable"><div class="empty-icon">{{ page === 'see' ? '◉' : 'C' }}</div><h2>{{ page === 'see' ? '需要本机桥接 / 当前不可用' : '阿枢仅本机主人可用' }}</h2><p>{{ snapshot?.message || descriptions[page] }}</p><router-link class="link" to="/login">连接已有桥接</router-link><router-link v-if="page === 'see' && qqEnabled" class="link" to="/qq">配置 QQ 连接</router-link></div>
 
-    <div v-if="editable" class="actions footer"><span>{{ dirty ? '有未保存的修改，切页会保留草稿。' : '切换页面会保留内容与滚动位置。' }}</span><button :disabled="busy" @click="load(true)">重新读取</button><button class="primary" :disabled="busy || !snapshot?.revision" @click="save">{{ busy ? '处理中…' : '保存到本机' }}</button></div>
+    <div v-if="editable && (page !== 'persona' || snapshot)" class="actions footer"><span>{{ dirty ? '有未保存的修改，切页会保留草稿。' : '切换页面会保留内容与滚动位置。' }}</span><button :disabled="busy" @click="load(true)">重新读取</button><button class="primary" :disabled="busy || !snapshot?.revision" @click="save">{{ busy ? '处理中…' : '保存到本机' }}</button></div>
   </section>
 </template>
 
 <style scoped>
-.workspace { max-width: 1180px; margin: 0 auto; color: #eaf4ff; }
-.mode { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; color: #d5e9fa; background: #0b263bcc; padding: 10px 16px; border-radius: 12px; border: 1px solid #79aec52e; }
-.mode span:last-child { font-size: 12px; color: #a7c5dd; }.local-dot { width: 7px; height: 7px; background: #80c6cb; border-radius: 50%; }
-.description { color: #c1d9ed; margin: 18px 2px; }.card { background: var(--wc-panel); border: 1px solid var(--wc-line); backdrop-filter: var(--wc-glass-filter); border-radius: 16px; padding: 22px; margin: 16px 0; box-shadow: 0 8px 32px #03152333; }
-.card-title,.actions,.file-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }.card-title { justify-content: space-between; padding-bottom: 16px; }.card-title span,.muted,.footer>span { font-size: 12px; color: #a8c7de; }
-h2 { font-size: 17px; margin: 0 0 15px; }.editor { width: 100%; min-height: 390px; height: 52vh; resize: vertical; font: 14px/1.9 'Microsoft YaHei',sans-serif; padding: 18px; }
-textarea,input,select { color: #e7f3ff; background: #082139df; border: 1px solid #668dae70; border-radius: 9px; padding: 10px 12px; font: inherit; outline: none; }textarea:focus,input:focus,select:focus { border-color: #8abde4; box-shadow: 0 0 0 3px #8abde419; }
-.fields label,.file-bar label { display: flex; flex-direction: column; gap: 8px; color: #cde2f3; font-size: 13px; }.fields>label { max-width: 450px; margin-bottom: 18px; }.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }.list-editor { min-height: 210px; resize: vertical; }
-button,.link { display: inline-block; padding: 9px 16px; color: #e9f4ff; background: #1c4363; border: 1px solid #719bb66e; border-radius: 9px; text-decoration: none; cursor: pointer; font: inherit; }.link { margin: 10px 10px 0 0; }button:hover,.link:hover { background: #2a587c; }button:disabled { opacity: .5; cursor: default; }.primary { background: #4585b7; border-color: #7bb6df; }.footer { justify-content: flex-end; padding: 8px 0 20px; }.footer>span { margin-right: auto; }
-.notice { background: #16474fdd; border: 1px solid #6db7b966; padding: 12px 16px; border-radius: 10px; }.notice.bad { background: #653e35cc; border-color: #e4b09655; }.notice button { margin-left: 12px; }.status-grid { display: grid; grid-template-columns: 130px 1fr; gap: 14px; margin: 18px 0; }.status-grid span { color: #b9d3e9; }.toggle { display: flex; gap: 14px; padding: 16px 4px; border-bottom: 1px solid #829ebd29; }.toggle input { accent-color: #71b3ce; width: 18px; }.toggle span { display: grid; gap: 5px; }.toggle small { color: #aac5db; }pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.8 Consolas,monospace; max-height: 320px; overflow: auto; }.unavailable { text-align: center; padding: 65px 28px; }.empty-icon { display: grid; place-items: center; width: 56px; height: 56px; margin: 0 auto 22px; border-radius: 18px; background: #204864; font-size: 27px; color: #d5ecff; }.unavailable p { color: #b5d1e4; }
-@media(max-width:900px) { .two-col { grid-template-columns: 1fr; }.card { padding: 16px; }.status-grid { grid-template-columns: 100px 1fr; } }
+.workspace { max-width: 1180px; min-width: 0; margin: 0 auto; color: var(--wc-ink); container-type: inline-size; }
+.mode, .actions, .file-bar, .card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.mode { margin-bottom: 16px; color: var(--wc-muted); font-size: 12px; text-shadow: var(--wc-text-shadow); }
+.mode b { display: inline-flex; align-items: center; gap: 7px; color: var(--wc-ink); font-weight: 600; }
+.mode i { width: 7px; height: 7px; border-radius: 50%; background: var(--wc-action); }
+.persona-sources { display: flex; gap: 6px; margin-bottom: 16px; }
+.persona-sources button[aria-pressed="true"] { border-color: var(--wc-focus); color: var(--wc-ink); background: var(--wc-panel); }
+.card {
+  padding: clamp(16px, 2.5cqi, 26px); margin: 0 0 16px; border: 1px solid var(--wc-line);
+  border-radius: var(--wc-radius-lg); box-shadow: var(--wc-shadow); background: var(--wc-panel);
+  backdrop-filter: var(--wc-glass-filter); overflow-wrap: anywhere;
+}
+.card h2, .card-title b { color: var(--wc-ink); font-size: 17px; font-weight: 600; line-height: 1.45; }
+.card h2 { margin: 0 0 14px; }
+.card-title { justify-content: space-between; margin-bottom: 14px; }
+.card-title span, .muted, .footer>span, .file-bar>span { font-size: 12px; color: var(--wc-muted); overflow-wrap: anywhere; }
+.editor { display: block; width: 100%; min-height: min(270px, 36vh); height: 49vh; resize: vertical; line-height: 1.85; }
+textarea, input, select { min-width: 0; max-width: 100%; font: inherit; padding: 9px 12px; color: var(--wc-ink); background: var(--wc-control); border: 1px solid var(--wc-line); border-radius: var(--wc-radius-sm); }
+textarea:focus, input:focus, select:focus { border-color: var(--wc-focus); }
+input::placeholder, textarea::placeholder { color: var(--wc-muted-2); }
+.fields label, .file-bar label { display: grid; gap: 7px; min-width: 0; color: var(--wc-ink-2); font-size: 13px; }
+.fields>label { max-width: 450px; margin-bottom: 18px; }
+.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 22px; }
+.list-editor { min-height: 180px; resize: vertical; }
+.file-bar { align-items: end; margin: 0 0 16px; }
+.file-bar>span { align-self: center; }
+button, .link {
+  display: inline-flex; justify-content: center; align-items: center; padding: 7px 13px; min-height: 34px;
+  border: 1px solid var(--wc-line); border-radius: var(--wc-radius-sm);
+  color: var(--wc-ink); background: var(--wc-control); font: inherit; font-size: 13px; cursor: pointer; text-decoration: none;
+}
+button:hover:enabled, .link:hover { border-color: var(--wc-focus); }
+button:disabled { opacity: .5; cursor: default; }
+.primary { background: var(--wc-action); color: var(--wc-action-ink); font-weight: 600; text-shadow: none; }
+.link { margin: 3px 8px 3px 0; }
+.footer { justify-content: flex-end; }
+.footer>span { margin-right: auto; }
+.notice { margin: 0 0 14px; padding: 9px 14px; color: var(--wc-ink); background: var(--wc-panel); border: 1px solid var(--wc-line); border-radius: var(--wc-radius-sm); }
+.notice.bad { color: var(--wc-alert-ink); background: var(--wc-alert-bg); border-color: var(--wc-alert-line); }
+.notice button { margin-left: 12px; }
+.status-grid { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; }
+.status-grid span, .service-list dt { color: var(--wc-muted); font-size: 13px; }
+.service-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px,100%),1fr)); gap: 12px 20px; margin: 0; }
+.service-list>div { border-top: 1px solid var(--wc-divider); padding-top: 12px; }
+.service-list dd { margin: 4px 0 0; font-size: 17px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.service-list small { display: inline-block; margin-left: 9px; font-size: 11px; font-weight: 400; color: var(--wc-muted); }
+.service-list ~ .actions { margin-top: 16px; }
+.toggle { display: flex; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--wc-divider); }
+.toggle input { width: 17px; accent-color: var(--wc-action); }
+.toggle span { display: grid; gap: 3px; }
+.toggle small, .unavailable p { color: var(--wc-muted); }
+pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.8 Consolas,monospace; color: var(--wc-ink-2); max-height: 320px; overflow: auto; }
+.persona-content { max-height: 56vh; font: inherit; line-height: 1.85; user-select: text; }
+.unavailable { text-align: center; padding-block: clamp(28px, 6vh, 60px); }
+.empty-icon { width: 52px; height: 52px; margin: 0 auto 17px; display: grid; place-items: center; border: 1px solid var(--wc-line); border-radius: 15px; color: var(--wc-action); font-size: 24px; }
+:global(:root[data-surface-mode='transparent']) .workspace { text-shadow: var(--wc-text-shadow); }
+@container (max-width: 540px) {
+  .two-col { grid-template-columns: 1fr; }
+  .card-title { align-items: start; }
+  .footer>span { flex-basis: 100%; }
+}
 </style>

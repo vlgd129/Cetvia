@@ -10,7 +10,7 @@ import { registerProviderTools } from './provider-tools.mjs';
 const assets = fileURLToPath(new URL('./assets/', import.meta.url));
 const owner = Symbol('Cetvia local chat');
 export const providerNames = [
-  'dy_login', 'dy_feed', 'dy_view', 'dy_comments', 'bili_search', 'bili_video', 'bili_watch',
+  'dy_login', 'dy_feed', 'dy_search', 'dy_view', 'dy_next', 'dy_comments', 'bili_search', 'bili_video', 'bili_watch',
   'bili_comments', 'bili_feed', 'bili_diary', 'bili_dynamic_comments', 'dy_comment_draft',
 ];
 export const qqNames = {
@@ -66,15 +66,15 @@ export function captureProviderTools(local, z, options = {}) {
     }
   };
   registerProviderTools(server, z, {
-    ROOT: root, assets, readConfig: () => ({}), auditFile: path.join(root, 'provider-calls.jsonl'),
-    localOwner: owner, ...options,
+    ROOT: root, local, assets, readConfig: () => ({}), auditFile: path.join(root, 'provider-calls.jsonl'),
+    localOwner: owner, searchReceiptFile: path.join(root, 'bundled-dsh-search.json'), ...options,
   });
   return registered;
 }
 
-export function createNativeProviderTools(local, z = defaultZod, fetchImpl = fetch) {
+export function createNativeProviderTools(local, z = defaultZod, fetchImpl = fetch, options) {
   const tools = new Map();
-  const registered = captureProviderTools(local, z);
+  const registered = captureProviderTools(local, z, options);
   for (const name of providerNames) {
     const { description, shape, handler } = registered.get(name);
     const { key, token, ...visible } = shape;

@@ -93,6 +93,9 @@ async function fixture(t, simulate = {}) {
             [begin(2), user('different-prompt', '不要把这轮认成我们的'), assistant(2, '另一个回复'), end(2)],
             [begin(3), user(request.requestId, request.content[0].text), ...(simulate.coalesced ? [user('different-again', '另一个用户')] : []),
              ['assistant/message', { turn: 3, message: { content: [{ type: 'text', text: '工具前的中间输出' }, { type: 'tool-call' }] } }],
+             ['tool/call', { turn: 3, step: 1, callId: 'call-1', name: 'dy_search', arguments: '{"private":"hidden"}' }],
+             ['tool/result', { turn: 3, step: 1, message: { role: 'tool', source: { kind: 'tool', callId: 'call-1' }, content: [] },
+               meta: { cetviaReceipt: { count: 3 } } }],
              ['assistant/message', { turn: 3, message: { content: [{ type: 'reasoning', text: '不展示模型思考' }, { type: 'text', text: '小鲸的对应回复' }] } }], ...(simulate.incomplete ? [] : [end(3, simulate.turnFailure ? 'error' : 'completed')])]
           );
           value = { accepted: true };
@@ -171,6 +174,7 @@ test('pins the preset and session, uses one actual HTTP submission, and returns 
   assert.equal(history.at(-1).role, 'assistant');
   assert.match(history.at(-1).id, /^\d+$/);
   assert.equal(history.at(-1).requestId, reply.requestId);
+  assert.deepEqual(history.at(-1).toolReceipts, [{ name: 'dy_search', status: 'done', count: 3 }]);
   assert.deepEqual(await run.client.reconcile({ cwd: run.cwd, sessionId, requestId: reply.requestId }),
     { status: 'completed', text: reply.text });
   assert.deepEqual(await run.client.reconcile({ cwd: run.cwd, sessionId, requestId: 'not-present' }), { status: 'absent' });

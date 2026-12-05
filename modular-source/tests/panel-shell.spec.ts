@@ -17,7 +17,7 @@ function shell(component: typeof AppSidebar | typeof LoginPage) {
     '/snowluma': 'SnowLuma 管理',
     '/persona': '人格卡',
     '/see': '看屏幕',
-    '/starmap': '记忆星图',
+    '/starmap': '记忆',
     '/memories': '我的记忆',
     '/local-memory': '本机记忆',
     '/diary': '日记',
@@ -44,7 +44,9 @@ it('Cetvia 主界面保留原控制台全部面板入口', async () => {
   const html = await renderToString(app)
   expect(html).toMatch(/<b\b[^>]*>Cetvia<\/b>/)
   expect(html).toContain('连接本机桥接')
-  for (const [path, name] of Object.entries(names)) {
+  expect(html).not.toContain('href="/local-memory"')
+  expect(html).not.toContain('href="/memories"')
+  for (const [path, name] of Object.entries(names).filter(([path]) => !['/local-memory', '/memories'].includes(path))) {
     const link = html.split('href="' + path + '"')[1]?.split('</a>')[0]
     expect(link).toContain(name)
   }

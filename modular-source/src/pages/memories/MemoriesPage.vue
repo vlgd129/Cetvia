@@ -215,9 +215,9 @@ usePanelRefresh(() => void load(true))
   margin-top: 14px;
   padding: 8px 14px;
   font-size: 12px;
-  color: #8a6a3b;
-  background: #faf3e3;
-  border: 1px solid #ead9b0;
+  color: var(--wc-alert-ink);
+  background: var(--wc-alert-bg);
+  border: 1px solid var(--wc-alert-line);
   border-radius: var(--wc-radius-md);
 }
 .btn {

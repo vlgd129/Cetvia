@@ -2,10 +2,10 @@
 
 Cetvia 为 Windows x64 提供本机聊天。整合包包含聊天界面、独立的 DeepSeek Harness 0.2.2-rc.5、自研桥接和 Node 运行环境。
 
-## 连接现有小鲸
+## 连接已有的 DSH 会话
 
 1. 退出 Cetvia。把 `cetvia-existing-bridge.example.json` 复制到包内 `local\cetvia-config.json`。把 `existingBridge.bridgeConfig` 填为本机桥接 `config.json` 的绝对路径，JSON 中可用正斜杠。
-2. 确认 `existingBridge.origin` 是正在运行的本机桥接地址。使用默认地址时为 `http://127.0.0.1:3100`。双击 `Cetvia.exe`，聊天页会显示本机小鲸的连接状态。
+2. 确认 `existingBridge.origin` 是正在运行的本机桥接地址。使用默认地址时为 `http://127.0.0.1:3100`。双击 `Cetvia.exe`，聊天页会显示本机 DSH 的连接状态。
 3. 发出消息后，已接收但暂时未在回复日志看到新行时，会提示「已送达，可能不回」。桥接掉线时，界面会提示连接问题，并在桥接恢复后重连。
 
 此模式使用桥接设置的主人私聊会话。Cetvia 从桥接配置取得令牌和主人会话标识，向桥接提交消息，并从当前用户的 `~/.dsh/see-now/chat.jsonl` 读取新增回复。已有 DSH 的地址与登录由桥接管理。Cetvia 不启动包内 DSH，也不启用身份导入。若配置中还留有旧的非空 `identity` 字段，请移除该字段再启动。

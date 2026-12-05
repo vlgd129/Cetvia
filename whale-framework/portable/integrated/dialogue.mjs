@@ -77,14 +77,14 @@ function userBody(text, marker) {
 function visibleHistory(history, marker) {
   const requests = new Set();
   const messages = [];
-  for (const { id, role, text, at, requestId } of history) {
+  for (const { id, role, text, at, requestId, toolReceipts } of history) {
     if (role === 'user') {
       const body = userBody(text, marker);
       if (body === null) continue;
       requests.add(requestId);
       messages.push({ id, role, text: body, at, requestId });
     } else if (role === 'assistant' && requests.has(requestId)) {
-      messages.push({ id, role, text, at });
+      messages.push({ id, role, text, at, ...(toolReceipts?.length ? { toolReceipts } : {}) });
     }
   }
   return messages;

@@ -8,7 +8,7 @@ Windows 10/11 x64 完整包。应用和依赖随包，数据保存在包内 `loc
 
 本地导入 PNG/GIF/WebP，最多 1 MiB，可填备注。原文件内容保留，动画不转换为静态。素材索引在 `local/stickers/index.json`；最近 24 张与发送回执在同目录的专用本机数据库。备注和图片只在选择发送时交给你连接的 DSH。
 
-**点一张就是你发给 DSH 的聊天消息**。现有桥接模式使用 `POST /api/console/notify-ai`，头 `x-console-token`，体含当前 `key`、`message`、`imagePath`、`replyTo:console`。图片下载、校验后放入本实例 `local/stickers/outbox/`。只有 HTTP 200、`ok:true`、会话 key 相符且 `imageAccepted:true` 才显示“已交给小鲸”。这表示桥接接受图片进入 DSH，不表示模型一定能理解图片、已经回复或对方已读。原生 DSH 没有返回请求编号时，界面显示客户端回执编号。
+**点一张就是你发给 DSH 的聊天消息**。现有桥接模式使用 `POST /api/console/notify-ai`，头 `x-console-token`，体含当前 `key`、`message`、`imagePath`、`replyTo:console`。图片下载、校验后放入本实例 `local/stickers/outbox/`。只有 HTTP 200、`ok:true`、会话 key 相符且 `imageAccepted:true` 才显示“已交给伙伴”。这表示桥接接受图片进入 DSH，不表示模型一定能理解图片、已经回复或对方已读。原生 DSH 没有返回请求编号时，界面显示客户端回执编号。
 
 独立空白实例使用同一 DSH 会话的原生 image content 入队，不经过 QQ 发图。聊天里显示用户表情与接收状态。文本回复继续按原有会话记录同步。发送意图在发送前落盘；重复请求和未知结果不自动重发，未知时点“核对回执”只查原请求。切换会话后，最近使用、历史及回执相互隔离。
 

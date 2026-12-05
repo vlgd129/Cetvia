@@ -35,7 +35,7 @@ function onlyRequest(route: string, method: 'GET' | 'POST') {
 
 type PanelCall = () => Promise<unknown>
 
-describe('现有小鲸控制台协议', () => {
+describe('已有桥接控制台协议', () => {
   const role = '合成人格 / 小鲸'
   const keyword = '星图 & 日记'
   const reads: [PanelCall, string][] = [

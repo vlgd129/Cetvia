@@ -1,10 +1,10 @@
 // 记忆星图面板（实时版）：由桥接控制台在 /starmap 提供，数据走 /api/starmap/view。
 // 单独放一个文件是因为它只是一段 HTML，不该混进 bridge.js 的业务逻辑里。
-export function starmapPageHtml() {
+export function starmapPageHtml({ nameHtml = '伙伴' } = {}) {
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>记忆星图 · 小鲸</title>
+<title>记忆星图 · ${nameHtml}</title>
 <style>
   :root { color-scheme: dark; }
   body { margin:0; background:#0f1216; color:#e6e9ee; font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif; }

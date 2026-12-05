@@ -3,6 +3,7 @@ const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { createOwnDirectory } = require('./cetvia-local-paths.cjs')
 const { firstRole } = require('./cetvia-profile.cjs')
+const { readBridgePersona } = require('./cetvia-bridge-persona.cjs')
 
 const pages = new Set(['status', 'snowluma', 'persona', 'see', 'memories', 'diary', 'letters', 'accounts', 'params', 'maint', 'funcs', 'ashu'])
 const textPages = new Set(['persona', 'memories', 'diary', 'letters'])
@@ -48,8 +49,13 @@ function createCetviaWorkspace({ local, services = {}, clock = Date.now }) {
       try {
         const actual = fs.fstatSync(fd)
         if (actual.ino !== before.ino || actual.dev !== before.dev || actual.nlink !== 1 || actual.size > maxText) throw fail('LOCAL_PATH_INVALID')
-        const bytes = Buffer.alloc(maxText + 1)
-        const size = fs.readSync(fd, bytes, 0, bytes.length, 0)
+        let bytes = Buffer.allocUnsafe(actual.size + 1)
+        let size = fs.readSync(fd, bytes, 0, bytes.length, 0)
+        if (size === bytes.length && size <= maxText) {
+          // A writer appended after fstat. Retry with room to detect an oversized file.
+          bytes = Buffer.allocUnsafe(maxText + 1)
+          size = fs.readSync(fd, bytes, 0, bytes.length, 0)
+        }
         if (size > maxText) throw fail('LOCAL_TOO_LARGE')
         return new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size)).replace(/^\uFEFF/, '')
       } finally { fs.closeSync(fd) }
@@ -82,7 +88,16 @@ function createCetviaWorkspace({ local, services = {}, clock = Date.now }) {
   function listLetters() {
     const directory = checked('letters', true)
     try {
-      return fs.readdirSync(directory).filter(name => { try { letter(name); checked(path.join('letters', name)); return true } catch { return false } }).sort().slice(0, 200)
+      const entries = []
+      for (const name of fs.readdirSync(directory).sort()) {
+        try {
+          letter(name)
+          checked(path.join('letters', name))
+        } catch { continue }
+        entries.push(name)
+        if (entries.length === 200) break
+      }
+      return entries
     } catch (error) { if (error.code === 'ENOENT') return []; throw error }
   }
   function textFile(page, id) {
@@ -136,11 +151,16 @@ function createCetviaWorkspace({ local, services = {}, clock = Date.now }) {
   }
   async function read(page, input = {}) {
     if (!pages.has(page) || !input || typeof input !== 'object') throw fail('LOCAL_INPUT_INVALID')
+    if (page === 'persona' && input.source === 'current') {
+      const current = await readBridgePersona(root)
+      if (current) return current
+    }
     if (textPages.has(page)) {
       const selected = textFile(page, input.id)
       if (page === 'persona' && !fs.existsSync(checked(selected.relative))) writeText(selected.relative, personaTemplate)
       const text = readText(selected.relative)
-      return { ok: true, page, ...selected, text, revision: revision(text) }
+      return { ok: true, page, ...selected, text, revision: revision(text),
+        ...(page === 'persona' ? { source: 'local', readOnly: false } : {}) }
     }
     if (['accounts', 'params', 'funcs'].includes(page)) {
       const saved = config(); const c = saved.value
@@ -154,16 +174,18 @@ function createCetviaWorkspace({ local, services = {}, clock = Date.now }) {
     }
     if (page === 'snowluma') return { ok: true, page, snowluma: await services.snowluma?.(), bridge: await services.bridgeStatus?.() }
     if (['maint', 'status'].includes(page)) {
-      const logFile = 'cetviabridge.log'
       let logs = ''
-      try { logs = readText(logFile).split('\n').slice(-100).join('\n') } catch { logs = '日志暂时不可读取。' }
-      logs = logs.replace(/(token|password|secret)\s*[:=]\s*[^\s,;]+/gi, '$1=[已隐藏]')
+      if (page === 'maint') {
+        try { logs = readText('cetviabridge.log').split('\n').slice(-100).join('\n') } catch { logs = '日志暂时不可读取。' }
+        logs = logs.replace(/(token|password|secret)\s*[:=]\s*[^\s,;]+/gi, '$1=[已隐藏]')
+      }
       return { ok: true, page, logs, bridge: await services.bridgeStatus?.(), starmap: await services.starmapStatus?.(), chat: services.chatStatus?.() }
     }
     return { ok: true, page, message: page === 'ashu' ? '阿枢仅本机主人可用。连接已有桥接后可打开对应面板。' : '看屏幕需要本机桥接，当前不可用。请先在 QQ 连接页完成连接。' }
   }
   async function save(page, input) {
     if (!pages.has(page) || !input || typeof input !== 'object' || typeof input.revision !== 'string') throw fail('LOCAL_INPUT_INVALID')
+    if (page === 'persona' && input.source !== undefined && input.source !== 'local') throw fail('LOCAL_INPUT_INVALID')
     if (textPages.has(page)) {
       const selected = textFile(page, input.id)
       writeText(selected.relative, input.text, input.revision)

@@ -1,6 +1,6 @@
 {
   "name": "cetvia",
-  "version": "0.2.23",
+  "version": "0.2.24",
   "private": true,
   "type": "module",
   "description": "Cetvia",
@@ -15,7 +15,7 @@
     "preview": "vite preview",
     "preapp:dev": "node scripts/build-cetvia-windows-desktop.mjs",
     "app:dev": "electron .",
-    "dist": "node scripts/build-cetvia-0223.mjs"
+    "dist": "node scripts/build-cetvia.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.13.0",

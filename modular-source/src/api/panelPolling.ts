@@ -1,5 +1,18 @@
+import { onBeforeUnmount, onMounted, shallowRef } from 'vue'
+
+export function useDocumentVisible() {
+  const visible = shallowRef(false)
+  function sync() { visible.value = !document.hidden }
+  onMounted(() => {
+    sync()
+    document.addEventListener('visibilitychange', sync)
+  })
+  onBeforeUnmount(() => document.removeEventListener('visibilitychange', sync))
+  return visible
+}
+
 /** A retained page owns one timer. Hidden/deactivated panels never poll. */
-export function createDashboardPolling({ read, interval = 3000, now = Date.now,
+export function createPanelPolling({ read, interval = 3000, now = Date.now,
   setTimer = (f: () => void, ms: number) => setTimeout(f, ms), clearTimer = (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
 }: { read: () => Promise<unknown>; interval?: number; now?: () => number
   setTimer?: (f: () => void, ms: number) => ReturnType<typeof setTimeout>

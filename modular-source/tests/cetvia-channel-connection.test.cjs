@@ -93,3 +93,34 @@ test('missing session catalogue never reports full connectivity or asks to chang
   assert.equal(result.ok, false)
   assert.equal(result.needsApproval, false)
 })
+
+test('opening the desktop requires no bridge or pairing and coalesces repeated clicks', async () => {
+  let activations = 0
+  let release
+  const channel = createChannelConnection({ ensureDsh(activate) {
+    assert.equal(activate, true)
+    activations++
+    return new Promise(resolve => { release = resolve })
+  } })
+  const first = channel.openDesktop()
+  assert.equal(channel.openDesktop(), first)
+  await Promise.resolve()
+  release('activated')
+  assert.deepEqual(await first, { ok: true, message: '已请 DSH 显示现有窗口。' })
+  assert.equal(activations, 1)
+})
+
+test('desktop results distinguish a confirmed window from missing, pending, and failed starts; each can retry', async () => {
+  const states = ['unavailable', 'pending', 'failed', new Error('failed to spawn'), 'started']
+  const channel = createChannelConnection({ ensureDsh() {
+    const value = states.shift()
+    if (value instanceof Error) throw value
+    return value
+  } })
+  for (const expected of [/未找到/, /窗口尚未就绪/, /启动未完成/, /启动未完成/]) {
+    const result = await channel.openDesktop()
+    assert.equal(result.ok, false)
+    assert.match(result.message, expected)
+  }
+  assert.deepEqual(await channel.openDesktop(), { ok: true, message: 'DSH 窗口已打开。' })
+})

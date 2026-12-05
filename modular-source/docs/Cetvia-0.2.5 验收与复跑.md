@@ -44,7 +44,7 @@
 & .\runtime\node.exe .\scripts\verify-cetvia-chat-resume.mjs
 ```
 
-浏览器复跑使用 `verification-ui/dist` 中与桌面壳相同的网页构建，输出写入包内 `local/verification`。它不读取真实桥接令牌，也不向真实小鲸发送消息。
+浏览器复跑使用 `verification-ui/dist` 中与桌面壳相同的网页构建，输出写入包内 `local/verification`。它不读取真实桥接令牌，也不向真实伙伴发送消息。
 
 本机验证发现：包内 Node 启动外部 Chrome 时，Chrome 的隔离初始化可能以 `0x80000003` 退出，而同一脚本在开发运行时可以通过。遇到 `Chrome startup` 时，仅对上述合成数据验收命令追加 `--no-browser-sandbox` 后复跑。此选项仅作用于临时测试 Chrome；Cetvia 应用仍启用 `sandbox:true`、`contextIsolation:true` 和 ASAR 完整性校验。验收过程只打开自身随机端口的合成页面，请勿在该临时浏览器中打开其他网页。
 

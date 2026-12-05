@@ -16,6 +16,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 // SENSITIVE_RE 校验）：所有 QQ 发送都经由桥接 HTTP API，因此 MCP 侧不再重复实现一遍。
 // 这里 import 只用于「出站审计口径一致」的说明，不在 MCP 内做拦截——
 // 在 MCP 里拦会连「安全拒绝理由」都拿不到，反而让模型无法把话说清楚。
+import { readCompanionName } from '../companion-profile.mjs';
 import { SENSITIVE_RE } from './sensitive.js';
 import { serializeModelData } from './qq-model-view.js';
 import { createOneBotHttpTransport } from './adapter/onebot-http.js';
@@ -23,8 +24,8 @@ import { wrapAbilityHandler } from './module-abilities.mjs';
 import toolGroups from './modules-map.json' with { type: 'json' };
 import { readDouyinInbox } from './assets/helpers/douyin-inbox.mjs';
 import {
-  connectDouyinDevTools, douyinCommentsState, douyinFeedState, douyinPageIssue, douyinPageLocationGuard,
-  douyinVideoState, douyinVideoUrl, localDouyinDebuggerUrl, resolveDouyinVideo, seekDouyinVideo
+  connectDouyinDevTools, createDouyinBackgroundTab, douyinCommentsState, douyinPageIssue, douyinPageLocationGuard, douyinRedirectIssue,
+  douyinSearchState, douyinVideoState, douyinVideoUrl, localDouyinDebuggerUrl, readDouyinFeedPage, resolveDouyinVideo, seekDouyinVideo
 } from './douyin-read.mjs';
 
 // Several legacy qq_* names refer to desktop chat, memory, or the local media library.
@@ -37,8 +38,9 @@ export function requiresQqIntegration(name) {
 }
 
 export function registerProviderTools(server, z, {
-  ROOT, localOwner, readConfig, auditFile, assets = ROOT, workspace = path.join(ROOT, 'workspace'),
+  ROOT, local: localDirectory, localOwner, readConfig, auditFile, assets = ROOT, workspace = path.join(ROOT, 'workspace'),
   profile = path.join(ROOT, 'douyin-profile'), voiceConfig, registerAll = false, qqIntegrationEnabled,
+  launchVisibleDouyin, searchReceiptFile,
 }) {
 const qqTools = [];
 const stateDirectory = path.join(ROOT, 'state');
@@ -808,7 +810,7 @@ server.tool(
     token: z.string().describe('会话令牌'),
     mode: z.enum(['list', 'get', 'set']).describe('list=全部 / get=看一个 / set=写判断'),
     scope: z.string().optional().describe('作用域：owner/self/group/friend，get/set 时可省略（默认跟随当前会话）'),
-    name: z.string().optional().describe('实体名，例如「主人」「小鲸」「某某群」'),
+    name: z.string().optional().describe('实体名，例如「主人」「伙伴」「某某群」'),
     judgment: z.string().optional().describe('mode=set 时你自己对他的判断，≤200 字')
   },
   async ({ key, token, mode, scope, name, judgment }) => {
@@ -957,7 +959,10 @@ const DY_PROFILE_MAIN = profile;
 // 抖音专用：只维护一个常驻浏览器（同一个 profile + 固定调试端口），工具都连它。
 // 反复开关浏览器是上次触发风控的原因之一，这里改成复用。
 const DY_PORT_FILE = path.join(profile, 'cdp-port.txt');
+const dyVisibleProfile = path.join(profile, 'cetvia-visible');
+const dyVisiblePortFile = path.join(dyVisibleProfile, 'DevToolsActivePort');
 let dyStartingBrowser = null;
+let dyStartingVisible = null;
 
 async function dyBrowserPort() {
   let port;
@@ -966,13 +971,76 @@ async function dyBrowserPort() {
 }
 
 async function dynPortAlive(port) {
-  try {
-    const r = await fetch('http://127.0.0.1:' + port + '/json/version', { signal: AbortSignal.timeout(2000) });
-    return r.ok && localDouyinDebuggerUrl((await r.json())?.webSocketDebuggerUrl, port, 'browser');
-  } catch { return false; }
+  return Boolean(await dyBrowserVersion(port));
 }
 
-async function dyStartBrowser(url) {
+async function dyBrowserVersion(port) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return;
+  try {
+    const r = await fetch('http://127.0.0.1:' + port + '/json/version', { signal: AbortSignal.timeout(2000) });
+    const version = r.ok && await r.json();
+    if (version && localDouyinDebuggerUrl(version.webSocketDebuggerUrl, port, 'browser')) return version;
+  } catch {}
+}
+
+function dyHasWindow(version) {
+  return !!version?.['User-Agent'] && !/headless/i.test(version['User-Agent'] + ' ' + version.Browser);
+}
+
+async function dyVisiblePort() {
+  let lines;
+  try { lines = fs.readFileSync(dyVisiblePortFile, 'utf8').trim().split(/\r?\n/); } catch { return 0; }
+  const port = Number(lines[0]);
+  const version = await dyBrowserVersion(port);
+  return dyHasWindow(version) && new URL(version.webSocketDebuggerUrl).pathname === lines[1] ? port : 0;
+}
+
+// A watcher may own the original logged-in profile in headless mode. Never stop it
+// or launch a second Edge against the same locked profile.
+function checkDouyinForegroundAllowed() {
+  if (localDirectory && fs.existsSync(path.join(localDirectory, 'desktop', 'temp', 'fullscreen-quiet.active'))) {
+    throw Error('其他应用正在全屏，抖音已保持在后台。退出全屏后可重新打开。');
+  }
+}
+
+function dyLaunchVisible(directory) {
+  const edge = findEdgeExe();
+  if (!edge) throw Error('找不到 Edge 浏览器');
+  return spawn(edge, ['--user-data-dir=' + directory, '--remote-debugging-port=0', '--no-first-run',
+    '--no-default-browser-check', '--new-window', 'about:blank'], { stdio: 'ignore', detached: true, windowsHide: false });
+}
+
+async function dyHumanPort(sharedPort) {
+  const running = await dyVisiblePort();
+  if (running) return running;
+  if (dyHasWindow(await dyBrowserVersion(sharedPort))) return sharedPort;
+  if (dyStartingVisible) return dyStartingVisible;
+  dyStartingVisible = (async () => {
+    fs.mkdirSync(dyVisibleProfile, { recursive: true });
+    checkDouyinForegroundAllowed();
+    const child = (launchVisibleDouyin || dyLaunchVisible)(dyVisibleProfile);
+    let failed = false;
+    child.once('error', () => { failed = true; });
+    child.unref();
+    const deadline = Date.now() + 12000;
+    while (!failed && Date.now() < deadline) {
+      const port = await dyVisiblePort();
+      if (port) return port;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    throw Error('无法打开可见的抖音专用窗口，请稍后重试登录。');
+  })();
+  try { return await dyStartingVisible; } finally { dyStartingVisible = undefined; }
+}
+
+async function dyShowTab(port, id) {
+  checkDouyinForegroundAllowed();
+  const response = await fetch('http://127.0.0.1:' + port + '/json/activate/' + encodeURIComponent(id),
+    { signal: AbortSignal.timeout(2000) });
+  if (!response.ok) throw Error('抖音窗口未打开，请调用 dy_login 后重试。');
+}
+
+async function dyStartBrowser() {
   if (dyStartingBrowser) return dyStartingBrowser;
   dyStartingBrowser = (async () => {
     const existing = await dyBrowserPort();
@@ -982,8 +1050,8 @@ async function dyStartBrowser(url) {
     fs.mkdirSync(DY_PROFILE_MAIN, { recursive: true });
     const port = 9500 + Math.floor(Math.random() * 40);
     const args = ['--user-data-dir=' + DY_PROFILE_MAIN, '--no-first-run', '--no-default-browser-check', '--disable-gpu',
-      '--window-size=1100,900', '--remote-debugging-port=' + port, '--app=' + url];
-    const child = spawn(edge, args, { stdio: 'ignore', detached: true, windowsHide: false });
+      '--headless=new', '--window-size=1100,900', '--remote-debugging-port=' + port, 'about:blank'];
+    const child = spawn(edge, args, { stdio: 'ignore', detached: true, windowsHide: true });
     let launchError;
     child.once('error', (error) => { launchError = error; });
     child.unref();
@@ -1003,114 +1071,98 @@ async function dyStartBrowser(url) {
   try { return await dyStartingBrowser; } finally { dyStartingBrowser = null; }
 }
 
-async function dyEnsureBrowser(url) {
-  const edge = findEdgeExe();
-  if (!edge) throw new Error('找不到 Edge 浏览器');
-  const port = await dyBrowserPort();
-  if (port) {
-    // 复用已有窗口：导航到目标页
-    try {
-      const t = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
-      const page = t.find((x) => x.type === 'page');
-      if (page) {
-        const ws = new WebSocket(page.webSocketDebuggerUrl);
-        await new Promise((r, j) => { ws.addEventListener('open', r); ws.addEventListener('error', j); setTimeout(j, 5000); });
-        let id = 0;
-        ws.send(JSON.stringify({ id: ++id, method: 'Page.navigate', params: { url } }));
-        await new Promise((r) => setTimeout(r, 1200));
-        ws.close();
-        return { port, reused: true };
-      }
-    } catch {}
-  }
-  return { port: await dyStartBrowser(url), reused: false };
-}
-
-async function dyOpen(url, { headless = false, waitMs = 6000, keepOpen = false, captureNetwork = false } = {}) {
-  const { port } = await dyEnsureBrowser(url);
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  let target = null;
-  for (let i = 0; i < 60 && !target; i += 1) {
-    await sleep(500);
-    try {
-      const list = await (await fetch('http://127.0.0.1:' + port + '/json/list', { signal: AbortSignal.timeout(3000) })).json();
-      target = list.find((x) => x.type === 'page' && /douyin/.test(x.url || '')) || list.find((x) => x.type === 'page');
-    } catch {}
-  }
-  if (!target) throw new Error('调试端口在，但没有页面');
-  const ws = new WebSocket(target.webSocketDebuggerUrl);
-  let mid = 0; const pend = new Map();
-  ws.addEventListener('message', (e) => {
-    const m = JSON.parse(e.data);
-    if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
-  });
-  const send = (method, params = {}) => new Promise((res) => { const id = ++mid; pend.set(id, res); ws.send(JSON.stringify({ id, method, params })); });
-  // 抓 XHR：抖音推荐流的数据只在接口里，DOM 里拿不到
-  const captured = [];
-  if (captureNetwork) {
-    ws.addEventListener('message', (ev) => {
-      let m; try { m = JSON.parse(ev.data); } catch { return; }
-      if (m.method === 'Network.responseReceived') {
-        const u = m.params?.response?.url || '';
-        if (/aweme|feed|tab|search/.test(u)) captured.push({ id: m.params.requestId, url: u });
-      }
-    });
-  }
-  await new Promise((r) => ws.addEventListener('open', r));
-  await send('Page.enable');
-  if (captureNetwork) {
-    try { await send('Network.enable'); } catch {}
-    // 抓包必须在页面发请求之前开启：强制刷新一次，确保 feed 接口被记录
-    try { await send('Page.reload', { ignoreCache: false }); } catch {}
-    await new Promise((r) => setTimeout(r, 5000));
-  }
-  // 如果不是目标页，导航过去
+let dyChallengeTab;
+let blockedSearch;
+function publishSearchReceipt(receipt) {
+  if (!searchReceiptFile) return;
+  const parent = path.dirname(searchReceiptFile);
+  const temp = path.join(parent, '.search-' + crypto.randomUUID() + '.tmp');
   try {
-    const cur = await send('Runtime.evaluate', { expression: 'location.href', returnByValue: true });
-    const href = cur.result?.result?.value || '';
-    if (url && !href.includes(url.replace(/^https?:\/\//, '').slice(0, 20))) {
-      await send('Page.navigate', { url });
-    }
-  } catch {}
-  await sleep(waitMs);
-  const ev = async (expr) => {
-    const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
-    return r.result && r.result.result ? r.result.result.value : null;
-  };
-  const snap = async () => {
-    const r = await send('Page.captureScreenshot', { format: 'png' });
-    return r.result && r.result.data ? r.result.data : '';
-  };
-  // 常驻浏览器：close 只断开连接，不杀窗口
-  const close = async () => { try { ws.close(); } catch {} };
-  return { ev, snap, close, send, port, captured, ws };
+    fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+    if (path.relative(parent, fs.realpathSync.native(parent))) return;
+    fs.writeFileSync(temp, JSON.stringify(receipt), { flag: 'wx', mode: 0o600 });
+    fs.renameSync(temp, searchReceiptFile);
+  } catch { /* The normal search and its in-process recovery remain available. */ }
+  finally { try { fs.unlinkSync(temp); } catch {} }
 }
-
-async function dyWithReadPage(url, read) {
-  const port = await dyBrowserPort() || await dyStartBrowser('https://www.douyin.com/');
+function requireSearch(id, key) {
+  if (!blockedSearch || blockedSearch.id !== id || blockedSearch.key !== key ||
+      Date.now() - blockedSearch.at > 15 * 60_000 || dyChallengeTab?.url !== blockedSearch.url) {
+    throw Error('这次搜索已过期，请重新搜索。');
+  }
+  return blockedSearch;
+}
+async function dyWithReadPage(url, read, { interactive = false } = {}) {
+  const port = await dyVisiblePort() || await dyBrowserPort() || await dyStartBrowser();
   const endpoint = 'http://127.0.0.1:' + port;
-  const response = await fetch(endpoint + '/json/new?' + encodeURIComponent(url), {
-    method: 'PUT', signal: AbortSignal.timeout(5000)
-  });
-  if (!response.ok) throw new Error('抖音浏览器无法打开读取窗口');
-  const target = await response.json();
+  let target;
+  if (interactive && dyChallengeTab) {
+    const saved = dyChallengeTab;
+    const tabs = saved.port === port ? await (await fetch(endpoint + '/json/list', { signal: AbortSignal.timeout(3000) })).json() : [];
+    const existing = tabs.find((tab) => tab.id === saved.id && tab.type === 'page');
+    const current = existing && URL.canParse(existing.url) ? new URL(existing.url) : null;
+    const original = new URL(saved.url);
+    if (!current || current.origin !== original.origin || (current.pathname.replace(/\/$/, '') !== original.pathname &&
+        !/^\/(?:passport|login|captcha|verify)(?:\/|$)/.test(current.pathname))) {
+      if (dyChallengeTab === saved) dyChallengeTab = undefined;
+    } else if (saved.url === url) {
+      if (saved.busy) throw Error('正在读取同一抖音页面，请稍后重试。');
+      saved.busy = true;
+      target = existing;
+    }
+  }
+  if (!target) {
+    target = await createDouyinBackgroundTab(port, url);
+  }
   const id = typeof target?.id === 'string' ? target.id : '';
+  const retained = dyChallengeTab?.id === id && dyChallengeTab.port === port ? dyChallengeTab : undefined;
   let connection;
   try {
     if (!id || !localDouyinDebuggerUrl(target.webSocketDebuggerUrl, port, 'page')) throw new Error('抖音浏览器没有返回页面连接');
     connection = await connectDouyinDevTools(target.webSocketDebuggerUrl);
     const matchLocation = douyinPageLocationGuard(url);
+    const redirected = interactive ? `(${douyinRedirectIssue})()` : 'undefined';
     return await read({
-      evaluate: (script) => connection.evaluate(`(${matchLocation}) ? (${script}) : undefined`),
+      async resumeHiddenVideo() {
+        if (retained?.presented) return;
+        const stalled = await connection.evaluate(`(${matchLocation}) && document.visibilityState === 'hidden' && document.querySelector('video')?.readyState < 2`);
+        // A hidden Chromium tab can defer media until it receives page-level focus.
+        // This command applies to its renderer only and never selects the tab.
+        if (stalled) await connection.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      },
+      async send(method, params) {
+        if (!await connection.evaluate(matchLocation)) throw Error('抖音作品页面已切换，请重新打开作品。');
+        return connection.send(method, params);
+      },
+      evaluate: (script) => connection.evaluate(`(${matchLocation}) ? (${script}) : ${redirected}`),
+      async scroll(target) {
+        if (!await connection.evaluate(matchLocation)) return false;
+        await connection.scroll(target);
+        return true;
+      },
       async screenshot() {
         if (!await connection.evaluate(matchLocation)) return '';
         const image = await connection.screenshot();
         return await connection.evaluate(matchLocation) ? image : '';
       }
     });
+  } catch (error) {
+    if (interactive && id && error.code === 'DOUYIN_WEB_ACTION_REQUIRED') {
+      const previous = dyChallengeTab;
+      if (!previous?.busy || retained) {
+        dyChallengeTab = { ...retained, port, id, url, busy: false };
+        if (previous && !previous.presented && (previous.port !== port || previous.id !== id)) {
+          await fetch('http://127.0.0.1:' + previous.port + '/json/close/' + encodeURIComponent(previous.id),
+            { signal: AbortSignal.timeout(2000) }).catch(() => {});
+        }
+      }
+      throw Object.assign(Error(error.message + '。请打开抖音验证窗口，完成验证后再试。'), { code: error.code });
+    }
+    throw error;
   } finally {
     try { connection?.close(); } catch {}
-    if (id) {
+    if (dyChallengeTab?.port === port && dyChallengeTab.id === id && dyChallengeTab.busy) dyChallengeTab = undefined;
+    if (id && !retained?.presented && (dyChallengeTab?.port !== port || dyChallengeTab.id !== id)) {
       await fetch(endpoint + '/json/close/' + encodeURIComponent(id), { signal: AbortSignal.timeout(2000) }).catch(() => {});
     }
   }
@@ -1131,12 +1183,32 @@ async function dyWaitForPage(page, script, isReady, timeoutMs) {
 
 server.tool(
   'dy_login',
-  '登录抖音：打开一个有窗口的浏览器让你扫码/登录一次，登录态会存在 ~/.dsh/douyin-profile 里，以后都能直接用。',
-  { key: z.string().describe('会话 key，格式 private:QQ号（必须是管理员私聊）'), token: z.string().describe('会话令牌') },
-  async ({ key, token }) => {
+  '仅在主人主动要求打开抖音、登录或处理网页验证时调用。打开专用窗口供主人操作。日常浏览和搜索在后台进行。',
+  { key: z.string().describe('会话 key，格式 private:QQ号（必须是管理员私聊）'), token: z.string().describe('会话令牌'),
+    searchTicket: z.string().uuid().optional().describe('从聊天验证按钮收到的搜索编号') },
+  async ({ key, token, searchTicket }) => {
     try {
       await pcGuard(key, token);
-      const page = await dyOpen('https://www.douyin.com/', { headless: false, waitMs: 3000, keepOpen: true });
+      if (searchTicket) requireSearch(searchTicket, key);
+      checkDouyinForegroundAllowed();
+      const port = await dyHumanPort(await dyBrowserPort());
+      const endpoint = 'http://127.0.0.1:' + port;
+      const tabs = await (await fetch(endpoint + '/json/list', { signal: AbortSignal.timeout(3000) })).json();
+      const saved = dyChallengeTab;
+      if (searchTicket) requireSearch(searchTicket, key);
+      if (saved?.busy) throw Error('正在读取该抖音页面，请稍后再打开。');
+      const url = saved?.url || 'https://www.douyin.com/';
+      let page = saved?.port === port && tabs.find(t => t.id === saved.id && t.type === 'page' && /^https:\/\/www\.douyin\.com\//.test(t.url));
+      if (!page && !saved) page = tabs.find(t => t.type === 'page' && t.url === url);
+      if (!page) page = await createDouyinBackgroundTab(port, url);
+      await dyShowTab(port, page.id);
+      if (saved && dyChallengeTab === saved) {
+        dyChallengeTab = { port, id: page.id, url, busy: false, presented: true };
+        if (saved.port !== port && !saved.presented) {
+          await fetch('http://127.0.0.1:' + saved.port + '/json/close/' + encodeURIComponent(saved.id),
+            { signal: AbortSignal.timeout(2000) }).catch(() => {});
+        }
+      }
       return { content: [{ type: 'text', text: '已打开抖音登录窗口（就在主人屏幕上），在里面扫码登录后跟我说一声，之后就能用了。窗口不用关也行。' }] };
     } catch (error) {
       return { content: [{ type: 'text', text: '打开登录页失败：' + (error?.message ?? error) }], isError: true };
@@ -1145,53 +1217,112 @@ server.tool(
 );
 
 const dyLists = new Map();
+const dyNextBusy = new Set();
+function dyRememberList(key, links, query, previous = []) {
+  const now = Date.now();
+  for (const [id, snapshot] of dyLists) if (snapshot.expires <= now) dyLists.delete(id);
+  if (dyLists.size >= 64) dyLists.delete(dyLists.keys().next().value);
+  const id = crypto.randomUUID();
+  dyLists.set(id, { key, links, query, previous, index: 0, expires: now + 30 * 60_000 });
+  return id;
+}
+
+function dyListFor(key, list) {
+  const snapshot = dyLists.get(list);
+  if (!snapshot || snapshot.key !== key || snapshot.expires <= Date.now()) {
+    throw Error('这份抖音列表已失效，请重新浏览或搜索。');
+  }
+  return snapshot;
+}
+
+function dyMarkViewed(list, snapshot, n) {
+  snapshot.index = n;
+  snapshot.expires = Date.now() + 30 * 60_000;
+  dyLists.delete(list);
+  dyLists.set(list, snapshot);
+}
+function dyCheckListIssue(state, search = false) {
+  const issue = douyinPageIssue(state.text);
+  if (!issue || (!search && state.entries?.length)) return;
+  throw dyPageError(issue);
+}
+function dyPageError(issue) {
+  const error = Error(issue);
+  if (/要求(?:登录|完成网页验证)/.test(issue)) error.code = 'DOUYIN_WEB_ACTION_REQUIRED';
+  return error;
+}
+
+async function dyReadList({ key, token, query, limit = 5, searchTicket }) {
+  try {
+    await pcGuard(key, token);
+    if (searchTicket) {
+      const search = requireSearch(searchTicket, key);
+      query = search.query;
+      limit = search.limit;
+    }
+    if (query === '.' || query === '..') throw Error('请输入抖音视频搜索关键词。');
+    const target = query ? 'https://www.douyin.com/search/' + encodeURIComponent(query) + '?type=video' : 'https://www.douyin.com/jingxuan';
+    const result = await dyWithReadPage(target, async (page) => {
+      const state = query
+        ? await dyWaitForPage(page, `(${douyinSearchState})()`, (row) => row.entries?.length || row.empty, 14000)
+        : await readDouyinFeedPage(page, dyWaitForPage);
+      dyCheckListIssue(state, Boolean(query));
+      const items = new Map();
+      for (const entry of state.entries || []) {
+        const url = douyinVideoUrl(entry.href);
+        if (url && !items.get(url)) items.set(url, String(entry.title || '').slice(0, 100));
+      }
+      if (!items.size) {
+        if (query && state.empty) return { content: [{ type: 'text', text: '抖音没有找到与「' + query + '」相关的视频。' }], _meta: { cetviaResultCount: 0 } };
+        throw Error(query ? '搜索页暂未显示可打开的视频，请稍后重试。' : '精选页暂未显示可打开的视频，请稍后重试。');
+      }
+      const list = dyRememberList(key, [...items.keys()], query);
+      const entries = [...items].slice(0, limit).map(([url, title], index) =>
+        (index + 1) + '. ' + [title, url].filter(Boolean).join('\n'));
+      const text = [(query ? '抖音搜索「' + query + '」' : '抖音精选'), ...entries,
+        '列表编号 ' + list + '。本次显示 ' + entries.length + ' 条，共可打开 ' + items.size + ' 条。' +
+        '选一条用 dy_view(list, index)，序号从 1 开始；继续看用 dy_next。'].join('\n');
+      const content = [{ type: 'text', text }];
+      const screenshot = await page.screenshot().catch(() => '');
+      if (screenshot) content.push({ type: 'image', data: screenshot, mimeType: 'image/png' });
+      return { content, _meta: { cetviaResultCount: entries.length } };
+    }, { interactive: true });
+    if (blockedSearch?.key === key && blockedSearch.url === target) {
+      blockedSearch = undefined;
+      publishSearchReceipt({});
+    }
+    return result;
+  } catch (error) {
+    const blocked = Boolean(query && error?.code === 'DOUYIN_WEB_ACTION_REQUIRED');
+    let receipt;
+    const url = query && 'https://www.douyin.com/search/' + encodeURIComponent(query) + '?type=video';
+    if (blocked && dyChallengeTab?.url === url) {
+      receipt = { id: crypto.randomUUID(), query, at: Date.now() };
+      blockedSearch = { ...receipt, key, url, limit };
+      publishSearchReceipt({ id: receipt.id, at: receipt.at, length: query.length,
+        digest: crypto.createHash('sha256').update(receipt.id + query).digest('hex') });
+    }
+    return { content: [{ type: 'text', text: (query ? '搜索抖音「' + query + '」失败：' : '浏览抖音失败：') + (error?.message ?? error) +
+      (receipt ? ' 搜索编号 ' + receipt.id + '。' : '') }],
+      ...(receipt ? { _meta: { cetviaSearchVerification: receipt.id } } : {}), isError: true };
+  }
+}
+
+const dyListSession = { key: z.string().describe('管理员私聊会话 key'), token: z.string().describe('会话令牌') };
+const dyKeyword = z.string().trim().min(1).max(100).describe('要在抖音搜索的视频关键词');
+server.tool(
+  'dy_search',
+  '按关键词搜索抖音视频，返回作品标题、链接及列表编号。主人想搜某个话题时调用，选中结果后用 dy_view 打开。',
+  { ...dyListSession, query: dyKeyword.optional(), searchTicket: z.string().uuid().optional().describe('继续被验证打断的原搜索时使用，按原关键词和条数恢复'),
+    limit: z.number().int().min(1).max(10).optional().describe('最多展示几条结果，默认 5') },
+  args => args.query || args.searchTicket ? dyReadList(args) :
+    Promise.resolve({ isError: true, content: [{ type: 'text', text: '请输入搜索关键词。' }] })
+);
 server.tool(
   'dy_feed',
-  '浏览抖音精选，或传 query 按关键词搜索视频。结果附列表编号。想看某条或继续看下一条，调用 dy_view 并使用列表编号和序号。',
-  { key: z.string().describe('管理员私聊会话 key'), token: z.string().describe('会话令牌'),
-    query: z.string().trim().min(1).max(100).optional().describe('想在抖音搜索的关键词，省略时浏览精选') },
-  async ({ key, token, query }) => {
-    try {
-      await pcGuard(key, token);
-      const target = query ? 'https://www.douyin.com/search/' + encodeURIComponent(query) + '?type=video' : 'https://www.douyin.com/jingxuan';
-      return await dyWithReadPage(target, async (page) => {
-        const state = await dyWaitForPage(page, `(${douyinFeedState})(${Boolean(query)})`, (current) => current.entries?.length, 14000);
-        const items = new Map();
-        for (const entry of state.entries || []) {
-          const link = douyinVideoUrl(entry.href);
-          if (link && (!items.has(link) || !items.get(link))) items.set(link, entry.title.slice(0, 100));
-        }
-        if (!items.size) {
-          const issue = douyinPageIssue(state.text);
-          if (issue) throw new Error(issue + '。页面：' + target);
-          if (query) throw new Error(/暂无搜索结果|未找到相关|没有找到/.test(state.text || '') ? '没有找到相关视频。' : '本次搜索没有读到可打开的视频。');
-        }
-        const parts = String(state.text || '').replace(/\s+/g, ' ').split(/\d{1,2}:\d{2}\s+[\d.]+万?\s+/).slice(1);
-        const titles = parts.map((part) => part.replace(/@[\s\S]*$/, '').replace(/#[^ ]*/g, '').trim())
-          .filter((part) => part.length >= 6).slice(0, 5).map((part) => part.slice(0, 70));
-        const entries = items.size
-          ? [...items].slice(0, 5).map(([link, title]) => [title, link].filter(Boolean).join('\n')) : titles;
-        const content = [{ type: 'text', text: entries.length
-          ? (query ? '抖音搜索「' + query + '」' : '抖音精选') + '\n' + entries.map((entry, index) => (index + 1) + '. ' + entry).join('\n')
-          : '已打开抖音精选页，这次没有读到视频列表。可以把具体视频的分享链接发给我。' }];
-        if (items.size) {
-          const list = crypto.randomUUID();
-          const now = Date.now();
-          for (const [id, snapshot] of dyLists) if (snapshot.expires <= now) dyLists.delete(id);
-          if (dyLists.size >= 64) dyLists.delete(dyLists.keys().next().value);
-          dyLists.set(list, { key, links: [...items.keys()], expires: now + 30 * 60_000 });
-          const shown = entries.length;
-          content[0].text += '\n列表编号 ' + list + '。本次显示 ' + shown + ' 条，共可打开 ' + items.size +
-            ' 条。调用 dy_view，list 填此编号，index 从 1 开始。下一条把 index 加 1。';
-        }
-        const screenshot = await page.screenshot().catch(() => '');
-        if (screenshot) content.push({ type: 'image', data: screenshot, mimeType: 'image/png' });
-        return { content };
-      });
-    } catch (error) {
-      return { content: [{ type: 'text', text: '刷抖音失败：' + (error?.message ?? error) }], isError: true };
-    }
-  }
+  '浏览抖音精选并返回可观看的作品列表。保留 query 参数兼容关键词搜索。选中结果用 dy_view，继续看下一条用 dy_next。',
+  { ...dyListSession, query: dyKeyword.optional() },
+  dyReadList
 );
 
 server.tool(
@@ -1218,8 +1349,8 @@ server.tool(
           return { content: [{ type: 'text', text: '评论区\n' + state.lines.join('\n').slice(0, 1600) }] };
         }
         if (state.blank) return { content: [{ type: 'text', text: '这条视频暂无评论。' }] };
-        throw new Error(douyinPageIssue([state.panelText, state.text].filter(Boolean).join(' ')) || '这次没有读到评论区，请确认视频可播放后重试');
-      });
+        throw dyPageError(douyinPageIssue([state.panelText, state.text].filter(Boolean).join(' ')) || '这次没有读到评论区，请确认视频可播放后重试');
+      }, { interactive: true });
     } catch (error) {
       return { content: [{ type: 'text', text: '读评论失败：' + (error?.message ?? error) }], isError: true };
     }
@@ -1296,50 +1427,51 @@ server.tool(
       const day = new Date().toISOString().slice(0, 10);
       const todayCount = (store.history ?? []).filter((h) => new Date(h.at).toISOString().slice(0, 10) === day).length;
       if (todayCount >= 3) throw new Error('今天已经发过 3 条抖音评论了，明天再说');
-      const page = await dyOpen('https://www.douyin.com/video/' + draft.vid, { waitMs: 8000 });
-      // 找评论输入框（contenteditable 或带「留下你的精彩评论」占位）
-      // COMMENT_INPUT_V2：等评论框出现（它常是懒加载），按优先级找，然后真鼠标点击 + 真回车
-      let box = null;
-      for (let i = 0; i < 40 && !box; i += 1) {
-        box = await page.ev(`(() => {
-          const cands = [
-            ...document.querySelectorAll('.comment-input-inner-container [contenteditable="true"]'),
-            ...document.querySelectorAll('.comment-input-inner-container'),
-            ...document.querySelectorAll('[data-e2e="comment-input"]'),
-            ...document.querySelectorAll('[class*="comment-input"]'),
-            ...document.querySelectorAll('[contenteditable="true"],textarea')
-          ];
-          for (const e of cands) {
-            const r = e.getBoundingClientRect();
-            if (r.width > 40 && r.height > 12) {
-              // COMMENT_SCROLL_V1：评论框常常在视口下方（评论面板在页面底部），先滚进来再点
-              try { e.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch {}
-              const r2 = e.getBoundingClientRect();
-              const y = Math.round(r2.y + r2.height / 2);
-              if (y >= 0 && y <= innerHeight) return { x: Math.round(r2.x + r2.width / 2), y };
+      const visible = await dyWithReadPage('https://www.douyin.com/video/' + draft.vid, async page => {
+        await new Promise(resolve => setTimeout(resolve, 8000));
+        // 找评论输入框（contenteditable 或带「留下你的精彩评论」占位）
+        // COMMENT_INPUT_V2：等评论框出现（它常是懒加载），按优先级找，然后真鼠标点击 + 真回车
+        let box = null;
+        for (let i = 0; i < 40 && !box; i += 1) {
+          box = await page.evaluate(`(() => {
+            const cands = [
+              ...document.querySelectorAll('.comment-input-inner-container [contenteditable="true"]'),
+              ...document.querySelectorAll('.comment-input-inner-container'),
+              ...document.querySelectorAll('[data-e2e="comment-input"]'),
+              ...document.querySelectorAll('[class*="comment-input"]'),
+              ...document.querySelectorAll('[contenteditable="true"],textarea')
+            ];
+            for (const e of cands) {
+              const r = e.getBoundingClientRect();
+              if (r.width > 40 && r.height > 12) {
+                // COMMENT_SCROLL_V1：评论框常常在视口下方（评论面板在页面底部），先滚进来再点
+                try { e.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch {}
+                const r2 = e.getBoundingClientRect();
+                const y = Math.round(r2.y + r2.height / 2);
+                if (y >= 0 && y <= innerHeight) return { x: Math.round(r2.x + r2.width / 2), y };
+              }
             }
-          }
-          return null;
-        })()`);
-        if (!box) await new Promise((r) => setTimeout(r, 500));
-      }
-      if (!box) { await page.close(); throw new Error('没找到评论输入框（可能未登录或评论区没展开）'); }
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
-      for (const t of ['mousePressed', 'mouseReleased']) {
-        await page.send('Input.dispatchMouseEvent', { type: t, x: box.x, y: box.y, button: 'left', clickCount: 1 });
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      await new Promise((r) => setTimeout(r, 400));
-      await page.send('Input.insertText', { text: draft.text });
-      await new Promise((r) => setTimeout(r, 700));
-      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
-      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
-      await new Promise((r) => setTimeout(r, 4000));
-      // 自查：重新读评论区，看正文前 8 个字在不在
-      const probe = draft.text.slice(0, 8);
-      const text = await page.ev("(() => (document.body.innerText||'').replace(/\\s+/g,' '))()");
-      const visible = String(text || '').includes(probe);
-      await page.close();
+            return null;
+          })()`);
+          if (!box) await new Promise((r) => setTimeout(r, 500));
+        }
+        if (!box) throw new Error('没找到评论输入框（可能未登录或评论区没展开）');
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
+        for (const t of ['mousePressed', 'mouseReleased']) {
+          await page.send('Input.dispatchMouseEvent', { type: t, x: box.x, y: box.y, button: 'left', clickCount: 1 });
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        await new Promise((r) => setTimeout(r, 400));
+        await page.send('Input.insertText', { text: draft.text });
+        await new Promise((r) => setTimeout(r, 700));
+        await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+        await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+        await new Promise((r) => setTimeout(r, 4000));
+        // 自查：重新读评论区，看正文前 8 个字在不在
+        const probe = draft.text.slice(0, 8);
+        const text = await page.evaluate("(() => (document.body.innerText||'').replace(/\\s+/g,' '))()");
+        return String(text || '').includes(probe);
+      });
       store.drafts = (store.drafts ?? []).filter((d) => d.id !== draft.id);
       store.history = [...(store.history ?? []), { id: draft.id, vid: draft.vid, text: draft.text, at: Date.now(), visible }].slice(-50);
       writeDyComments(store);
@@ -1365,33 +1497,16 @@ function findEdgeExe() {
   // 把抖音视频下载成本地 mp4，再交给 gemini_see(video=...)，这样看的是整条片子而不是三帧。
   // 做法：复用已登录的主浏览器（同 dy_view）取出 video.currentSrc，再带 Referer/UA 直连下载。
   async function dyGrabVideoSrc(url) {
-    const mainPort = Number(String(fs.readFileSync(DY_PORT_FILE, 'utf8')).trim()) || 0;
-    if (!mainPort) throw new Error('主浏览器没开（没有 cdp-port.txt）');
-    const ver = await (await fetch('http://127.0.0.1:' + mainPort + '/json/version', { signal: AbortSignal.timeout(2500) })).json();
-    if (!ver?.webSocketDebuggerUrl) throw new Error('主浏览器没开');
-    const tab = await (await fetch('http://127.0.0.1:' + mainPort + '/json/new?' + encodeURIComponent(url), { method: 'PUT', signal: AbortSignal.timeout(6000) })).json();
-    if (!tab?.webSocketDebuggerUrl) throw new Error('开不了标签页');
-    const ws = new WebSocket(tab.webSocketDebuggerUrl);
-    let mid = 0; const pend = new Map();
-    ws.addEventListener('message', (e) => {
-      try { const m = JSON.parse(typeof e.data === 'string' ? e.data : Buffer.from(e.data).toString('utf8')); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } } catch {}
+    return dyWithReadPage(url, async page => {
+      await new Promise(resolve => setTimeout(resolve, 7000));
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const src = await page.evaluate("(() => { const video = document.querySelector('video'); if (!video) return ''; if (video.paused) { video.muted = true; video.play().catch(() => {}); } return video.currentSrc || video.src || ''; })()");
+        if (src) return src;
+        if (!attempt) await page.resumeHiddenVideo();
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+      throw Error('拿不到视频地址（可能还没加载好）');
     });
-    const send = (method, params = {}) => new Promise((res) => { const id = ++mid; pend.set(id, res); ws.send(JSON.stringify({ id, method, params })); setTimeout(() => { if (pend.has(id)) { pend.delete(id); res(null); } }, 25000); });
-    await new Promise((r) => ws.addEventListener('open', r));
-    await send('Page.enable');
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    await sleep(7000);
-    let src = '';
-    for (let i = 0; i < 20; i += 1) {
-      const r = await send('Runtime.evaluate', { expression: "(() => { const v=document.querySelector('video'); if(!v) return ''; if(v.paused){try{v.muted=true;v.play()}catch{}} return v.currentSrc || v.src || ''; })()", returnByValue: true });
-      src = r?.result?.result?.value || '';
-      if (src) break;
-      await sleep(1000);
-    }
-    try { ws.close(); } catch {}
-    try { await fetch('http://127.0.0.1:' + mainPort + '/json/close/' + tab.id); } catch {}
-    if (!src) throw new Error('拿不到视频地址（可能还没加载好）');
-    return src;
   }
 
   server.tool(
@@ -1447,53 +1562,100 @@ server.tool(
       if (Number(!!url) + Number(!!from || card !== undefined) + Number(!!list) !== 1 || (index !== undefined && !list)) {
         throw Error('请选择一种来源：分享链接、抖音会话的分享卡，或精选/搜索列表。');
       }
-      let videoUrl, position = '';
+      let videoUrl;
       if (list) {
-        const snapshot = dyLists.get(list);
-        if (!snapshot || snapshot.key !== key || snapshot.expires <= Date.now()) throw Error('这份抖音列表已失效，请重新浏览或搜索。');
-        const n = index ?? 1;
-        videoUrl = snapshot.links[n - 1];
-        if (!videoUrl) throw Error('这份列表已经看完了。可以重新浏览精选或搜索。');
-        position = '列表 ' + list + ' 第 ' + n + ' 条。' + (n < snapshot.links.length ? '下一条用 index=' + (n + 1) : '这是最后一条。');
+        return await dyWatchListItem(key, list, index ?? 1);
       } else if (from || card) {
         const name = from || dyOwnerName() || '爸';
-        const port = await dyBrowserPort() || await dyStartBrowser('https://www.douyin.com/user/self');
+        const port = await dyBrowserPort() || await dyStartBrowser();
         const result = await readDouyinInbox(port, profile, name, card ?? 1);
         videoUrl = result.ok && douyinVideoUrl(result.shareLink);
         if (!videoUrl) throw Error(result.error || '没有读到这张分享卡对应的作品。');
       } else {
         videoUrl = await resolveDouyinVideo(url, { userAgent: DY_UA });
       }
-      pcAudit('DY_VIEW ' + videoUrl);
-      return await dyWithReadPage(videoUrl, async (page) => {
-        const info = await dyWaitForPage(page, `(${douyinVideoState})()`, (state) => state.ready, 14000);
-        const issue = douyinPageIssue(info.text);
-        if (!info.ready && issue) throw new Error(issue);
-        const title = String(info.title || '').replace(/\s*[-_|]\s*抖音\s*$/, '').trim();
-        const description = info.description || (info.ready ? info.text?.slice(0, 1200) : '');
-        if (!info.ready && (!title || title === '抖音') && !info.description) throw new Error('视频没有加载成功，请确认可以在抖音网页播放后重试');
-        const content = [{ type: 'text', text: [
-          '标题：' + (title || '未读到标题'), info.duration ? '时长：' + info.duration + ' 秒' : '',
-          '链接：' + videoUrl, position, description ? '文案：' + description : ''
-        ].filter(Boolean).join('\n') }];
-        let frameCount = 0;
-        if (info.ready) {
-          await page.evaluate("(() => { const video = document.querySelector('video'); if (video) video.muted = true; })()");
-          for (const [label, fraction] of [['开头', 0.1], ['中间', 0.5], ['结尾', 0.9]]) {
-            const ready = await page.evaluate(`(${seekDouyinVideo})(${fraction})`).catch(() => false);
-            if (!ready) continue;
-            const screenshot = await page.screenshot().catch(() => '');
-            if (screenshot) {
-              content.push({ type: 'text', text: label + '画面' }, { type: 'image', data: screenshot, mimeType: 'image/png' });
-              frameCount += 1;
-            }
-          }
-        }
-        if (!frameCount) content.push({ type: 'text', text: '这次只读到视频信息，画面暂未加载。' });
-        return { content };
-      });
+      const observed = await dyWatchVideo(videoUrl);
+      const source = dyRememberList(key, [videoUrl]);
+      dyMarkViewed(source, dyLists.get(source), 1);
+      return observed;
     } catch (error) {
       return { content: [{ type: 'text', text: '看抖音失败：' + (error?.message ?? error) }], isError: true };
+    }
+  }
+);
+
+async function dyWatchListItem(key, list, n) {
+  const snapshot = dyListFor(key, list);
+  const videoUrl = snapshot.links[n - 1];
+  if (!videoUrl) throw Error('该序号超出列表，请使用 dy_next 继续看精选，或重新搜索。');
+  const observed = await dyWatchVideo(videoUrl, '列表 ' + list + ' 第 ' + n + ' 条。');
+  dyMarkViewed(list, snapshot, n);
+  return observed;
+}
+
+async function dyWatchVideo(videoUrl, position = '') {
+  pcAudit('DY_VIEW ' + videoUrl);
+  return dyWithReadPage(videoUrl, async (page) => {
+    const videoScript = `(${douyinVideoState})()`;
+    let info = await dyWaitForPage(page, videoScript, (state) => state.ready, 2500);
+    if (!info.ready && !douyinPageIssue(info.text)) {
+      await page.resumeHiddenVideo();
+      info = await dyWaitForPage(page, videoScript, (state) => state.ready, 11500);
+    }
+    const issue = douyinPageIssue(info.text);
+    if (!info.ready && issue) throw dyPageError(issue);
+    const title = String(info.title || '').replace(/\s*[-_|]\s*抖音\s*$/, '').trim();
+    const description = info.description || (info.ready ? info.text?.slice(0, 1200) : '');
+    if (!info.ready && (!title || title === '抖音') && !info.description) throw new Error('视频没有加载成功，请确认可以在抖音网页播放后重试');
+    const content = [{ type: 'text', text: [
+      '标题：' + (title || '未读到标题'), info.duration ? '时长：' + info.duration + ' 秒' : '',
+      '链接：' + videoUrl, position, description ? '文案：' + description : ''
+    ].filter(Boolean).join('\n') }];
+    let frameCount = 0;
+    if (info.ready) {
+      await page.evaluate("(() => { const video = document.querySelector('video'); if (video) video.muted = true; })()");
+      for (const [label, fraction] of [['开头', 0.1], ['中间', 0.5], ['结尾', 0.9]]) {
+        const ready = await page.evaluate(`(${seekDouyinVideo})(${fraction})`).catch(() => false);
+        if (!ready) continue;
+        const screenshot = await page.screenshot().catch(() => '');
+        if (screenshot) {
+          content.push({ type: 'text', text: label + '画面' }, { type: 'image', data: screenshot, mimeType: 'image/png' });
+          frameCount += 1;
+        }
+      }
+    }
+    if (!frameCount) content.push({ type: 'text', text: '这次只读到视频信息，画面暂未加载。' });
+    return { content };
+  }, { interactive: true });
+}
+
+server.tool(
+  'dy_next',
+  '继续看下一条抖音作品并返回画面。在刚刚浏览或搜索的列表里自动前进；看完分享链接后从抖音精选继续。可以直接单独调用。',
+  { key: z.string().describe('管理员私聊会话 key'), token: z.string().describe('会话令牌'),
+    list: z.string().uuid().optional().describe('可选，选择指定的抖音列表；省略时续看本会话最近的作品') },
+  async ({ key, token, list }) => {
+    try {
+      await pcGuard(key, token);
+      if (dyNextBusy.has(key)) throw Error('这次翻页正在进行，请等它完成。');
+      dyNextBusy.add(key);
+      try {
+        const active = list || [...dyLists].reverse().find(([, s]) => s.key === key && s.expires > Date.now())?.[0];
+        const snapshot = active && dyListFor(key, active);
+        if (snapshot && snapshot.index < snapshot.links.length) return await dyWatchListItem(key, active, snapshot.index + 1);
+        if (snapshot?.query) throw Error('本次搜索列表已经看完，可以换个关键词继续搜索。');
+        const seen = new Set([...(snapshot?.previous || []), ...(snapshot?.links || [])].slice(-240));
+        const state = await dyWithReadPage('https://www.douyin.com/jingxuan', async page => {
+          const feed = await readDouyinFeedPage(page, dyWaitForPage, seen);
+          dyCheckListIssue(feed);
+          return feed;
+        }, { interactive: true });
+        if (!state.entries.length) throw Error('翻动精选页后没有读到新的作品，可稍后再试。');
+        const fresh = dyRememberList(key, state.entries.map(entry => entry.href), undefined, [...seen]);
+        return await dyWatchListItem(key, fresh, 1);
+      } finally { dyNextBusy.delete(key); }
+    } catch (error) {
+      return { content: [{ type: 'text', text: '抖音下一条：' + (error?.message ?? error) }], isError: true };
     }
   }
 );
@@ -2355,7 +2517,7 @@ server.tool(
         if (Array.from(line).length > 200) throw new Error('太长了，压到 200 字以内');
         const data = await agentApi('/api/self/starmap', {
           method: 'POST',
-          body: JSON.stringify({ key, mode: 'add', text: line, subject: '小鲸', importance: 2, scope: 'self' }),
+          body: JSON.stringify({ key, mode: 'add', text: line, subject: readCompanionName(localDirectory), importance: 2, scope: 'self' }),
           headers: { 'x-agent-token': token }
         });
         return { content: [{ type: 'text', text: '已记进星图：' + line }] };
@@ -2381,7 +2543,9 @@ server.tool(
       const body = String(text || '').trim();
       if (!body) throw new Error('内容不能为空');
       if (Array.from(body).length > 2000) throw new Error('太长了，日记一段别超过 2000 字');
-      const file = process.env.CETVIA_DIARY_FILE || path.join(workspace, '小鲸的日记.md');
+      // Continue an existing diary at its original location after upgrading.
+      const previousFile = path.join(workspace, '小鲸的日记.md');
+      const file = process.env.CETVIA_DIARY_FILE || (fs.existsSync(previousFile) ? previousFile : path.join(workspace, '日记.md'));
       fs.mkdirSync(path.dirname(file), { recursive: true });
       const now = new Date();
       const y = now.getFullYear();
@@ -2404,10 +2568,10 @@ server.tool(
 
   // PENDING_V1（2026-11-14）：她自己的未了事清单。说了「等主人回来弄」「回头再说」就记一条，
   // 下次唤醒桥接会把「几天前的、还没后续」的带上提示。
-  // DRAW_PICTURE_V1（2026-11-14 主人要求「让小鲸可以自己画图片」）：
+  // DRAW_PICTURE_V1：图片生成工具。
   // 走 HCAI 中转（https://api.hctopup.com/v1，国内直连不用 VPN），OpenAI 兼容图片接口。
   // 生成结果存成 pc-work\画画\*.png，她再用 qq_send_image 发出去。
-  // GEMINI_SEE_V1（2026-11-17 主人要求「现在就给小鲸接上」）：
+  // GEMINI_SEE_V1：多模态内容识别。
   // 走 apinebula 中转的 Gemini（OpenAI 兼容），一次可以同时看图片 + 听音频，
   // 用来「真听懂视频里的声音 + 看清楚画面」。实际请求在 scripts/gemini-see.mjs 里做
   // （那个脚本用 --use-env-proxy 走系统代理，node 直连外网不通）。
@@ -2506,7 +2670,7 @@ server.tool(
         try {
           const { generateLocal } = await import('./comfy-image.js');
           const local = await generateLocal({ prompt: String(prompt), size: size || '1024x1024',
-            stateDirectory, outputDirectory: path2.join(workspace, '画画') });
+            companionName: readCompanionName(localDirectory), stateDirectory, outputDirectory: path2.join(workspace, '画画') });
           if (local && local.file) {
             usage.count += 1;
             try { fs2.writeFileSync(usageFile, JSON.stringify(usage), 'utf8'); } catch {}
@@ -2690,7 +2854,7 @@ server.tool(
     mode: z.enum(['add', 'search', 'stats']).describe('add=写入 / search=检索 / stats=统计'),
     text: z.string().optional().describe('mode=add 时要记的事实，≤200 字'),
     q: z.string().optional().describe('mode=search 时的检索句子'),
-    subject: z.string().optional().describe('mode=add 时的主语，例如「主人」「小鲸」'),
+    subject: z.string().optional().describe('mode=add 时的主语，例如「主人」「伙伴」'),
     scope: z.enum(['auto', 'owner', 'self']).optional().describe('mode=add 时归属：auto=跟随当前会话（默认），owner=关于主人，self=关于你自己'),
     importance: z.number().optional().describe('mode=add 时的重要度 1~4，默认 2')
   },
@@ -2915,19 +3079,20 @@ server.tool(
 
 server.tool(
   'qq_send_forward',
-  '把几条消息打包成「合并转发」发出去（对方看到一张可展开的聊天记录卡片，而不是刷屏的十几条）。群里有很多条要一起给的时候用它，比如把一段对话整理成一份记录、或者把几条要点一次交代清楚。nodes 是数组，每项 {name?, content}：name 是卡片里显示的发送者名字（默认「小鲸」），content 是那一条的正文（纯文本，不支持图片节点）。私聊用 kind:"private" + userId，群聊用 kind:"group" + groupId。目标必须在白名单内；reserved2 模式必须带 token。不要在发送后输出"已发送"类汇报。',
+  '把几条消息打包成「合并转发」发出去（对方看到一张可展开的聊天记录卡片，而不是刷屏的十几条）。群里有很多条要一起给的时候用它，比如把一段对话整理成一份记录、或者把几条要点一次交代清楚。nodes 是数组，每项 {name?, content}：name 是卡片里显示的发送者名字（默认使用伙伴显示名），content 是那一条的正文（纯文本，不支持图片节点）。私聊用 kind:"private" + userId，群聊用 kind:"group" + groupId。目标必须在白名单内；reserved2 模式必须带 token。不要在发送后输出"已发送"类汇报。',
   {
     kind: z.enum(['private', 'group']).describe('发给私聊还是群'),
     userId: z.union([z.number(), z.string()]).optional().describe('私聊对象 QQ 号（kind=private 时必填）'),
     groupId: z.union([z.number(), z.string()]).optional().describe('群号（kind=group 时必填）'),
     nodes: z.array(z.object({
-      name: z.string().optional().describe('卡片里显示的发送者名字，默认「小鲸」'),
+      name: z.string().optional().describe('卡片里显示的发送者名字，默认使用伙伴显示名'),
       content: z.string().describe('这一条的正文（纯文本）'),
     })).min(1).max(100).describe('要打包的消息，按顺序'),
     token: z.string().optional().describe('二代会话令牌（reserved2 模式下必填）'),
   },
   async ({ kind, userId, groupId, nodes, token }) => {
     try {
+      const senderName = readCompanionName(localDirectory);
       const data = await agentApi('/api/send/forward', {
         method: 'POST',
         ...(token ? { headers: { 'x-agent-token': token } } : {}),
@@ -2935,7 +3100,7 @@ server.tool(
           kind: kind || 'group',
           userId: userId === undefined ? undefined : String(userId),
           groupId: groupId === undefined ? undefined : String(groupId),
-          nodes,
+          nodes: nodes.map(node => ({ ...node, name: node.name || senderName })),
           token: token || undefined,
         }),
       });
@@ -3779,7 +3944,7 @@ if (cfg.socialV2?.voice?.enabled !== false && cfg.socialV2?.tools?.sendVoice !==
 if (cfg.socialV2?.tools?.getSelfImage !== false) {
   server.tool(
     'qq_get_self_image',
-    '查看你自己的默认 Q 版形象图片（DeepSeek 小鲸鱼形象）。当你被问“你长什么样/发张自拍/你是什么形象”时，可以调用这个工具看自己的样子；返回的图片会直接进入你的视觉上下文。',
+    '查看你自己的默认 Q 版形象图片。当你被问“你长什么样/发张自拍/你是什么形象”时，可以调用这个工具看自己的样子；返回的图片会直接进入你的视觉上下文。',
     {
       key: z.string().describe('会话 key，格式 group:群号 或 private:QQ号'),
       token: z.string().describe('会话令牌（见唤醒提示中的【会话令牌】）')

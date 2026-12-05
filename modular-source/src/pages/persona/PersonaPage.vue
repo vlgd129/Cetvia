@@ -120,7 +120,7 @@ const activation = usePanelActivation(load, { canRefresh: () => !localPersona &&
   align-items: flex-start;
   gap: 14px;
   padding: 11px 0;
-  border-bottom: 1px dashed #e8dfd2;
+  border-bottom: 1px solid var(--wc-divider);
 }
 .persona-row:last-child {
   border-bottom: 0;

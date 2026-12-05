@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { connectDouyinDevTools, localDouyinDebuggerUrl } from '../../douyin-read.mjs';
+import { connectDouyinDevTools, createDouyinBackgroundTab, localDouyinDebuggerUrl } from '../../douyin-read.mjs';
 
 // Runs in the dedicated Douyin tab. Take the identity and messages in one DOM read.
 export function readInboxConversation(name, cardNumber = 0) {
@@ -124,9 +124,7 @@ export async function readDouyinInbox(port, profile, name, cardNumber = 0) {
       if (snapshot) return snapshot;
     } catch {} finally { page?.close(); }
   }
-  const target = await (await fetch(endpoint + '/json/new?' + encodeURIComponent('https://www.douyin.com/user/self'),
-    { method: 'PUT', signal: AbortSignal.timeout(5000) })).json();
-  if (!target.id || !localDouyinDebuggerUrl(target.webSocketDebuggerUrl, port, 'page')) throw Error('无法打开抖音私信读取页。');
+  const target = await createDouyinBackgroundTab(port, 'https://www.douyin.com/user/self');
   let page;
   try {
     page = await connectDouyinDevTools(target.webSocketDebuggerUrl);

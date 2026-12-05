@@ -157,7 +157,7 @@ usePanelRefresh(() => void refresh(true))
 }
 .status {
   font-size: 12.5px;
-  color: #7a6a58;
+  color: var(--wc-muted);
   margin: 10px 0 8px;
 }
 .letter-text,
@@ -167,15 +167,15 @@ usePanelRefresh(() => void refresh(true))
   color: #d3e5f7;
   max-height: 34vh;
   overflow: auto;
-  background: rgba(44, 96, 146, 0.85);
-  border: 1px solid #ece2d4;
+  background: var(--wc-control);
+  border: 1px solid var(--wc-line);
   border-radius: 8px;
   padding: 10px 12px;
 }
 .reply-box {
-  background: #f4f8f2;
-  border-color: #dbe7d6;
-  color: #3f4a3f;
+  background: var(--wc-warm);
+  border-color: var(--wc-line);
+  color: var(--wc-ink);
   margin-top: 6px;
 }
 .letter-text :deep(h2),
@@ -187,7 +187,7 @@ usePanelRefresh(() => void refresh(true))
 .reply-box :deep(h3) {
   font-size: 14.5px;
   margin: 12px 0 4px;
-  color: #5a4c3d;
+  color: var(--wc-ink);
 }
 .letter-text :deep(h4),
 .reply-box :deep(h4) {
@@ -205,8 +205,8 @@ usePanelRefresh(() => void refresh(true))
 .reply-box :deep(blockquote) {
   margin: 8px 0;
   padding: 6px 12px;
-  border-left: 3px solid #d8c9b6;
-  color: #8b7a66;
+  border-left: 2px solid var(--wc-action);
+  color: var(--wc-ink-2);
   font-size: 12.5px;
 }
 .letter-text :deep(ul),
@@ -220,21 +220,21 @@ usePanelRefresh(() => void refresh(true))
 }
 .reply-who {
   font-size: 12px;
-  color: #8a7a66;
+  color: var(--wc-muted);
   margin-top: 12px;
 }
 .empty-line {
   font-size: 12px;
-  color: #9a8b78;
+  color: var(--wc-muted-2);
   margin-top: 8px;
 }
 .degrade {
   margin-top: 12px;
   padding: 8px 14px;
   font-size: 12px;
-  color: #8a6a3b;
-  background: #faf3e3;
-  border: 1px solid #ead9b0;
+  color: var(--wc-alert-ink);
+  background: var(--wc-alert-bg);
+  border: 1px solid var(--wc-alert-line);
   border-radius: var(--wc-radius-md);
 }
 .btn {

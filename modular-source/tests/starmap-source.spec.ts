@@ -21,4 +21,12 @@ describe('star chart source selection', () => {
       localUrl: async () => { throw Error('3336 occupied') } })).rejects.toThrow('3336 occupied')
     expect(bridgeUrl).not.toHaveBeenCalled()
   })
+  it.each([false, true])('keeps the saved partner star on its original chart when bridge availability is %s', async bridgeAvailable => {
+    const localUrl = vi.fn(async () => 'unused')
+    const bridgeUrl = vi.fn(async () => { throw Error('伙伴星图暂时不可用') })
+    await expect(resolveStarmapSource({ bridgeAvailable, localOnly: false, bridgeOnly: true, bridgeUrl, localUrl }))
+      .rejects.toThrow(bridgeAvailable ? '伙伴星图暂时不可用' : '请先连接伙伴')
+    expect(localUrl).not.toHaveBeenCalled()
+    expect(bridgeUrl).toHaveBeenCalledTimes(bridgeAvailable ? 1 : 0)
+  })
 })

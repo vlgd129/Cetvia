@@ -187,7 +187,7 @@ var PairedSessionClient = class {
     }
   }
   requireSession(id) {
-    if (!this.authorized.has(id)) throw Error("请在 DSH 的「Cetvia 本机配对」中授权这个小鲸会话。");
+    if (!this.authorized.has(id)) throw Error("请在 DSH 的「Cetvia 本机配对」中授权当前会话。");
   }
   async poll(id, streamId, cursor, signal) {
     const result = await this.call("chat/poll", { sessionId: id, streamId, cursor }, { signal });

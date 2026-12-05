@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { buildWindowsDesktop } from './build-cetvia-windows-desktop.mjs';
 
 const source = fileURLToPath(new URL('../', import.meta.url));
-const portable = path.resolve(source, '../whale-framework/portable');
+const frameworkSource = path.resolve(source, '../whale-framework');
+const portable = path.join(frameworkSource, 'portable');
 const require = createRequire(import.meta.url);
 const productVersion = require('../package.json').version;
 assert.equal(productVersion, '0.2.23');
@@ -149,18 +150,23 @@ if (action === '--prepare' || action === '--prepare-shell-only') {
     process.exit(0);
   }
   // Preserve only actual framework runtime and the synthetic read-only self-check entry point.
-  copyTree(path.join(core, 'framework/src'), path.join(stage, 'framework/src'));
+  const companionFiles = ['chat/conversation.mjs', 'chat/prompt.mjs', 'chat/server.mjs',
+    'chat/public/app.js', 'chat/public/index.html', 'gateway/public/index.html'];
+  copyTree(path.join(core, 'framework/src'), path.join(stage, 'framework/src'), relative => !companionFiles.includes(relative));
+  for (const relative of companionFiles) copy(path.join(frameworkSource, 'src', relative), path.join(stage, 'framework/src', relative));
   copyTree(path.join(core, 'framework/node_modules'), path.join(stage, 'framework/node_modules'));
-  copy(path.join(core, 'framework/package.json'), path.join(stage, 'framework/package.json'));
+  copy(path.join(frameworkSource, 'package.json'), path.join(stage, 'framework/package.json'));
   copy(path.join(core, 'framework/scripts/start-qq-read-http.mjs'), path.join(stage, 'framework/scripts/start-qq-read-http.mjs'));
   copy(path.join(core, 'runtime/node.exe'), path.join(stage, 'runtime/node.exe'));
   copy(path.join(core, 'runtime/LICENSE.txt'), path.join(stage, 'runtime/LICENSE.txt'));
   copyTree(compactRuntime, path.join(stage, runtimeRelative), relative => !/(?:^|\/)(?:test|tests|__tests__)(?:\/|$)/i.test(relative));
   copy(path.join(path.dirname(compactRuntime), 'runtime-profile.json'), path.join(stage, 'runtime/runtime-profile.json'));
   fs.writeFileSync(path.join(stage, 'runtime/dsh-layer.json'), JSON.stringify({ version: '0.2.2-rc.5', sha256: layerSha, layout: 'expanded', profile: 'compact-027' }) + '\n');
+  const portableSources = ['integrated/tool-guard.mjs', 'integrated/dsh.mjs', 'integrated/dialogue.mjs',
+    'chat/tool-receipts.cjs', 'chat/public/app.js', 'chat/public/style.css', 'chat/dialogue.mjs', 'chat/server.mjs']
   copyTree(path.join(core, 'app-core'), path.join(stage, 'app-core'), relative =>
-    !['verify.mjs', 'integrated/tool-guard.mjs'].includes(relative));
-  copy(path.join(portable, 'integrated/tool-guard.mjs'), path.join(stage, 'app-core/integrated/tool-guard.mjs'));
+    relative !== 'verify.mjs' && !portableSources.includes(relative));
+  for (const relative of portableSources) copy(path.join(portable, relative), path.join(stage, 'app-core', relative));
   copy(path.join(source, 'scripts/cetvia-release-verify-0223.mjs'), path.join(stage, 'app-core/verify.mjs'));
   copyTree(path.join(source, 'cetviabridge'), path.join(stage, 'cetviabridge'), relative =>
     !/(?:^|\/)(?:roles|\.bin|test|tests|__tests__|fixtures)(?:\/|$)|\.test\.[cm]?js$|\.(?:bak|backup|old|orig)(?:[-.]|$)/i.test(relative));

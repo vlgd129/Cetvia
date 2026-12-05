@@ -2,6 +2,12 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('cetvia', {
+  setFullscreenQuiet: enabled => ipcRenderer.send('cetvia:fullscreenQuiet', enabled),
+  onFullscreenQuiet: callback => {
+    const listener = (_event, status) => callback(status)
+    ipcRenderer.on('cetvia:fullscreenQuietChanged', listener)
+    return () => ipcRenderer.removeListener('cetvia:fullscreenQuietChanged', listener)
+  },
   wallpaperCurrent: () => ipcRenderer.invoke('cetvia:wallpaperCurrent'),
   wallpaperChoose: source => ipcRenderer.invoke('cetvia:wallpaperChoose', source),
   wallpaperReset: () => ipcRenderer.invoke('cetvia:wallpaperReset'),
@@ -12,6 +18,8 @@ contextBridge.exposeInMainWorld('cetvia', {
   profileRead: () => ipcRenderer.invoke('cetvia:profileRead'),
   profileSave: input => ipcRenderer.invoke('cetvia:profileSave', input),
   profilePickAvatar: () => ipcRenderer.invoke('cetvia:profilePickAvatar'),
+  partnerBackup: (action, input) => ipcRenderer.invoke('cetvia:partnerBackup', action, input),
+  restoredAppearance: ack => ipcRenderer.invoke('cetvia:restoredAppearance', ack),
   onProfileChanged: callback => {
     if (typeof callback !== 'function') return () => {}
     const listener = (_event, snapshot) => callback(snapshot)
@@ -19,9 +27,19 @@ contextBridge.exposeInMainWorld('cetvia', {
     return () => ipcRenderer.removeListener('cetvia:profileChanged', listener)
   },
   openChat: () => ipcRenderer.invoke('cetvia:openChat'),
+  searchContent: (text, includeChat) => ipcRenderer.invoke('cetvia:searchContent', text, includeChat),
+  focusChatResult: key => ipcRenderer.invoke('cetvia:focusChatResult', key),
+  onSearchShortcut: callback => {
+    if (typeof callback !== 'function') return () => {}
+    const listener = () => callback()
+    ipcRenderer.on('cetvia:searchShortcut', listener)
+    return () => ipcRenderer.removeListener('cetvia:searchShortcut', listener)
+  },
+  addChatDraft: (text, append) => ipcRenderer.invoke('cetvia:addChatDraft', text, append),
   chatBounds: bounds => ipcRenderer.send('cetvia:chatBounds', bounds),
   chatGlass: value => ipcRenderer.send('cetvia:chatGlass', value),
   chatStatus: () => ipcRenderer.invoke('cetvia:chatStatus'),
+  chatContext: selected => ipcRenderer.invoke('cetvia:chatContext', selected),
   onChatStatusChanged: callback => {
     if (typeof callback !== 'function') return () => {}
     const listener = (_event, status) => callback(status)
@@ -59,16 +77,28 @@ contextBridge.exposeInMainWorld('cetvia', {
   memoryEnabled: enabled => ipcRenderer.invoke('cetvia:memoryEnabled', enabled),
   memoryRemember: entry => ipcRenderer.invoke('cetvia:memoryRemember', entry),
   starmapOpen: () => ipcRenderer.invoke('cetvia:starmapOpen'),
+  starMemoryRead: (key, origin) => ipcRenderer.invoke('cetvia:starMemoryRead', key, origin),
+  chatStar: (action, input) => ipcRenderer.invoke('cetvia:chatStar', action, input),
+  bridgeChatStarOrigin: (id, access) => ipcRenderer.invoke('cetvia:bridgeChatStarOrigin', id, access),
+  onChatStarRequested: callback => {
+    const listener = (_event, id) => callback(id)
+    ipcRenderer.on('cetvia:chatStarRequested', listener)
+    return () => ipcRenderer.removeListener('cetvia:chatStarRequested', listener)
+  },
+  starMemoryCorrect: input => ipcRenderer.invoke('cetvia:starMemoryCorrect', input),
   workspaceRead: (page, input) => ipcRenderer.invoke('cetvia:workspaceRead', page, input),
   tools: (operation, input) => ipcRenderer.invoke('cetvia:tools', operation, input),
   workspaceSave: (page, input) => ipcRenderer.invoke('cetvia:workspaceSave', page, input),
   workspaceAction: action => ipcRenderer.invoke('cetvia:workspaceAction', action),
   channelConnection: action => ipcRenderer.invoke('cetvia:channelConnection', action),
+  openDsh: () => ipcRenderer.invoke('cetvia:openDsh'),
   bridgeMaintenance: (action, input) => ipcRenderer.invoke('cetvia:bridgeMaintenance', action, input),
   onboardingStatus: () => ipcRenderer.invoke('cetvia:onboardingStatus'),
   distributionStep: input => ipcRenderer.invoke('cetvia:distributionStep', input),
   distributionSave: () => ipcRenderer.invoke('cetvia:distributionSave'),
   distributionChat: history => ipcRenderer.invoke('cetvia:distributionChat', history),
+  modelHistory: input => ipcRenderer.invoke('cetvia:modelHistory', input),
+  distributionSearchAction: (id, action, history) => ipcRenderer.invoke('cetvia:distributionSearchAction', { id, action, history }),
   onboardingSave: input => ipcRenderer.invoke('cetvia:onboardingSave', input),
   onboardingKeepExisting: input => ipcRenderer.invoke('cetvia:onboardingKeepExisting', input),
   onboardingProbe: input => ipcRenderer.invoke('cetvia:onboardingProbe', input),

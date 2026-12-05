@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f7fc">
-  <title>小鲸 · 本地聊天</title>
+  <title>Cetvia · 本地聊天</title>
   <link rel="icon" href="/icon.png" type="image/png">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
@@ -15,7 +15,7 @@
       <div class="brand">
         <img class="brand-avatar" src="/icon.png" alt="" width="46" height="46">
         <div>
-          <div class="brand-name" data-persona>小鲸</div>
+          <div class="brand-name" data-persona>伙伴</div>
           <div class="brand-description">本地聊天</div>
         </div>
       </div>
@@ -68,9 +68,9 @@
             </div>
             <h2>今天想聊些什么？</h2>
             <div class="prompts" aria-label="话题建议">
-              <button type="button" data-prompt="小鲸，今天想和你聊聊天。">聊聊今天</button>
-              <button type="button" data-prompt="小鲸，陪我想一个今天能完成的小目标吧。">定一个小目标</button>
-              <button type="button" data-prompt="小鲸，可以用你自己的方式介绍一下你自己吗？">认识一下小鲸</button>
+              <button type="button" data-prompt="今天想和你聊聊天。">聊聊今天</button>
+              <button type="button" data-prompt="陪我想一个今天能完成的小目标吧。">定一个小目标</button>
+              <button type="button" data-prompt="可以用你自己的方式介绍一下你自己吗？">认识一下你</button>
             </div>
           </div>
           <ol class="messages" id="messages" aria-label="消息"></ol>
@@ -80,8 +80,8 @@
 
       <div class="composer-area">
         <form class="composer" id="composer">
-          <label class="sr-only" for="message">发消息给小鲸</label>
-          <textarea id="message" rows="1" maxlength="2000" placeholder="发消息给小鲸…" aria-describedby="keyboard-tip" disabled></textarea>
+          <label class="sr-only" for="message">输入消息</label>
+          <textarea id="message" rows="1" maxlength="2000" placeholder="输入消息…" aria-describedby="keyboard-tip" disabled></textarea>
           <button class="send" id="send" type="submit" aria-label="发送消息" title="发送消息" disabled>
             <span class="send-arrow" aria-hidden="true"></span>
           </button>

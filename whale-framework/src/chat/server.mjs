@@ -86,7 +86,7 @@ export function createChatServer({ memory, model, conversation, snapshotDate, as
       }
       const body = await readJson(req);
       if (shuttingDown) return json(res, 503, { message: '聊天服务正在关闭。' });
-      if (active) return json(res, 409, { message: '小鲸正在回复，请等这条完成。' });
+      if (active) return json(res, 409, { message: '正在回复，请等这条完成。' });
       if (route === '/api/clear') {
         conversation.newSession();
         return json(res, 200, { messages: [] });

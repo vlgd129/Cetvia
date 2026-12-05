@@ -76,3 +76,30 @@ test('uses the old setup path for existing installations and bypasses setup in e
   assert.equal(f.create().state().distributionSetup, false)
   assert.equal(f.create().state().completed, true)
 })
+
+test('a selected capability calls only its advertised action, with edited arguments and actual output', async t => {
+  const f = fixture(t)
+  fs.writeFileSync(path.join(f.directory, 'settings.json'), JSON.stringify({ onboarded: true, modelProvider: {
+    baseUrl: 'http://127.0.0.1:1234/v1', model: 'test', encryptedKey: '',
+  } }))
+  const seen = []
+  const calls = []
+  let name = 'dy_search'
+  const api = f.create({ fetchImpl: async (_url, request) => {
+    seen.push(JSON.parse(request.body))
+    return Response.json({ choices: [{ message: { tool_calls: [{ function: { name, arguments: '{"query":"海豚","limit":2}' } }] } }] })
+  }, getTrials: async () => ({
+    select: async ref => {
+      assert.equal(ref.id, 'douyin')
+      return [{ name: 'dy_search', description: '搜索', parameters: { type: 'object' } }]
+    },
+    run: async (_, chosen, args) => { calls.push({ chosen, args }); return { message: '合成视频标题', tool: chosen } },
+  }) })
+  const input = { history: [{ role: 'user', content: '帮我找两条海豚视频' }], ability: { id: 'douyin' } }
+  assert.equal((await api.chat(input)).message, '合成视频标题')
+  assert.deepEqual(calls, [{ chosen: 'dy_search', args: { query: '海豚', limit: 2 } }])
+  assert.deepEqual(seen[0].tools.map(t => t.function.name), ['dy_search'])
+  name = 'other'
+  await assert.rejects(api.chat(input), /动作不可用/)
+  assert.equal(calls.length, 1)
+})

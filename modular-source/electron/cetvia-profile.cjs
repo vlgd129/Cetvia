@@ -8,7 +8,21 @@ const DEFAULT = Object.freeze({ name: '', subtitle: '', birthday: '', avatar: ''
 const MAX_TEXT = 16 * 1024
 const MAX_AVATAR = 2 * 1024 * 1024
 const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+const JPEG_START = Buffer.from([0xff, 0xd8, 0xff])
+const JPEG_END = Buffer.from([0xff, 0xd9])
 const fail = message => Object.assign(new Error(message), { code: 'CETVIA_PROFILE_INVALID' })
+
+function selectedImageType(bytes) {
+  if (bytes.length > 33 && bytes.subarray(0, 8).equals(PNG) && bytes.toString('latin1', 12, 16) === 'IHDR') return 'image/png'
+  if (bytes.subarray(0, 3).equals(JPEG_START) && bytes.lastIndexOf(JPEG_END) > 3) return 'image/jpeg'
+  if (bytes.length > 20 && bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP') {
+    const end = 8 + bytes.readUInt32LE(4)
+    const firstChunkEnd = 20 + bytes.readUInt32LE(16)
+    if (end <= bytes.length && firstChunkEnd <= end && firstChunkEnd > 20 &&
+        ['VP8 ', 'VP8L', 'VP8X'].includes(bytes.toString('latin1', 12, 16))) return 'image/webp'
+  }
+  throw fail('头像文件损坏或格式不支持，请选择 PNG、JPG 或 WebP 图片。')
+}
 
 function text(value, maximum) {
   return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, maximum) : ''
@@ -133,7 +147,9 @@ function createCetviaProfile({ local, nativeImage, selectAvatar }) {
     if (input.avatarDataUrl !== undefined && input.avatarDataUrl !== null) {
       if (typeof input.avatarDataUrl !== 'string' || input.avatarDataUrl.length > Math.ceil(MAX_AVATAR / 3) * 4 + 64 ||
           !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(input.avatarDataUrl)) throw fail('请选择不超过 2MB 的有效头像图片。')
-      png = normalizedPng(Buffer.from(input.avatarDataUrl.slice(input.avatarDataUrl.indexOf(',') + 1), 'base64'))
+      const body = Buffer.from(input.avatarDataUrl.slice(input.avatarDataUrl.indexOf(',') + 1), 'base64')
+      if (!body.subarray(0, 8).equals(PNG)) throw fail('请选择不超过 2MB 的有效 PNG 头像。')
+      png = normalizedPng(body)
       profile.avatar = 'brand/avatar.png'
     } else if (input.avatarDataUrl === null) profile.avatar = ''
     const previousAvatar = (() => { try { return readBytes(avatarFile, MAX_AVATAR) } catch (error) { if (error.code !== 'ENOENT') throw error; return null } })()
@@ -157,8 +173,10 @@ function createCetviaProfile({ local, nativeImage, selectAvatar }) {
   async function pick() {
     const selected = await selectAvatar?.()
     if (!selected) return { ok: false, canceled: true }
-    const png = normalizedPng(readBytes(selected, MAX_AVATAR))
-    return { ok: true, avatarDataUrl: 'data:image/png;base64,' + png.toString('base64') }
+    const bytes = readBytes(selected, MAX_AVATAR)
+    // Chromium decodes the original for cropping, including WebP and EXIF orientation.
+    const type = selectedImageType(bytes)
+    return { ok: true, avatarDataUrl: 'data:' + type + ';base64,' + bytes.toString('base64') }
   }
   function onChanged(listener) { listeners.add(listener); return () => listeners.delete(listener) }
   ensure()

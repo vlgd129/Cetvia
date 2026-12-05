@@ -336,10 +336,50 @@ function messageTimestamp(value) {
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
+function douyinRecovery(message) {
+  return integrated && message.role === 'assistant' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(message.searchTicket || '');
+}
+
+function searchButtons(message) {
+  const group = document.createElement('div');
+  group.className = 'notice-actions';
+  const feedback = document.createElement('small');
+  feedback.setAttribute('role', 'status');
+  // Only issue a new, narrow request. Never resend the original message, which may contain other actions.
+  const ticket = message.searchTicket;
+  for (const [label, text] of [
+    ['打开抖音验证窗口', '请调用 dy_login，使用搜索编号 searchTicket=' + ticket + ' 打开这次抖音搜索的验证窗口。'],
+    ['继续搜索', '我已处理抖音验证。请只调用 dy_search，使用 searchTicket=' + ticket + ' 继续这次搜索，返回视频标题和链接。'],
+  ]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.textContent = label;
+    button.addEventListener('click', async () => {
+      if (sending || busy || pending || mode !== 'chat' || !connected) {
+        feedback.textContent = '请等当前回复完成，并确认聊天已连接。';
+        return;
+      }
+      const latest = serverHistory.findLast(douyinRecovery);
+      const at = messageTimestamp(message.at)?.getTime();
+      if (!Number.isFinite(at) || Date.now() - at > 15 * 60_000 || latest?.id !== message.id) {
+        feedback.textContent = '这次搜索已过期，请重新发起搜索。';
+        return;
+      }
+      feedback.textContent = '';
+      await submitText(text, false);
+    });
+    group.append(button);
+  }
+  group.append(feedback);
+  return group;
+}
+
 function messageItem(message) {
   const own = message.role === 'user';
   const item = document.createElement('li');
   item.className = own ? 'message message-user' : 'message';
+  item.dataset.chatMessageId = String(message.id);
   const avatar = avatarTemplate.content.firstElementChild.cloneNode(true);
   avatar.dataset.role = message.role;
   if (own) avatar.querySelector('.message-avatar-fallback').textContent = '我';
@@ -367,6 +407,24 @@ function messageItem(message) {
     byline.append(time);
   }
 
+  if (desktop && typeof window.cetviaChatStar === 'function' && ['number', 'string'].includes(typeof message.id) &&
+      !message.failed && !message.stickerUrl && message.text?.trim() && (!existingBridge || message.panelScoped === true)) {
+    const star = document.createElement('button');
+    star.type = 'button';
+    star.className = 'chat-star-action';
+    star.textContent = '☆';
+    star.title = '存为星辰';
+    star.setAttribute('aria-label', '存为星辰');
+    const open = () => window.cetviaChatStar(String(message.id));
+    star.addEventListener('click', open);
+    item.addEventListener('contextmenu', event => {
+      if (window.getSelection()?.toString()) return;
+      event.preventDefault();
+      open();
+    });
+    byline.append(star);
+  }
+
   const content = document.createElement('p');
   content.textContent = message.text;
   // CETVIA_STICKER_ONLY_IMAGE_V2（2026-12-03 主人圈出来的「（表情）」空气泡）：
@@ -384,6 +442,24 @@ function messageItem(message) {
   }
   if (own && message.stickerUrl) content.hidden = true;
   body.append(byline, content);
+  if (!own && message.toolReceipts?.length) {
+    const details = document.createElement('details');
+    details.className = 'tool-receipts';
+    const title = document.createElement('summary');
+    const results = message.toolReceipts;
+    title.textContent = results.length === 1 ? results[0].label + ' · ' + results[0].summary : results.length + ' 次工具调用';
+    const list = document.createElement('ul');
+    for (const receipt of results) {
+      const row = document.createElement('li');
+      const name = document.createElement('code');
+      name.textContent = receipt.name;
+      row.append(name, ' · ' + receipt.label + ' · ' + receipt.summary);
+      list.append(row);
+    }
+    details.append(title, list);
+    body.append(details);
+  }
+  if (douyinRecovery(message)) body.append(searchButtons(message));
   if (own && message.stickerUrl) {
     const picture = document.createElement('img');
     picture.className = 'message-sticker-image';
@@ -423,7 +499,8 @@ function sameMessage(current, nextMessage) {
   return current.id === nextMessage.id && current.text === nextMessage.text &&
     current.role === nextMessage.role && current.at === nextMessage.at &&
     current.stickerUrl === nextMessage.stickerUrl && current.stickerStatus === nextMessage.stickerStatus &&
-    current.failed === nextMessage.failed;
+    current.failed === nextMessage.failed && current.searchTicket === nextMessage.searchTicket &&
+    JSON.stringify(current.toolReceipts) === JSON.stringify(nextMessage.toolReceipts);
 }
 
 // CETVIA_RETRY_BADGE_V1：重发一条失败的消息（文字走正常输入框提交，表情走表情发送接口）。
@@ -704,7 +781,10 @@ function flagUncertain() {
 node('composer').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (sending || pending?.phase === 'submitting' || node('send').disabled) return;
-  const text = input.value.trim();
+  await submitText(input.value.trim(), true);
+});
+
+async function submitText(text, fromComposer) {
   pending = { phase: 'submitting' };
   stateDirty = true;
   delivery = null;
@@ -718,7 +798,7 @@ node('composer').addEventListener('submit', async (event) => {
       pending = undefined;
       showLocked('已锁定，请重新解锁聊天。');
     } else if (status >= 200 && status < 300 && data?.ok === true) {
-      input.value = '';
+      if (fromComposer) input.value = '';
       pending.phase = 'accepted';
       delivery = 'awaiting-log';
       if (existingBridge) turnState = 'delivered';
@@ -758,7 +838,7 @@ node('composer').addEventListener('submit', async (event) => {
       input.focus({ preventScroll: true });
     }
   }
-});
+}
 
 input.addEventListener('input', renderControls);
 input.addEventListener('keydown', (event) => {

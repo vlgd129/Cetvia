@@ -2,6 +2,7 @@ import { lstat, open, realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createChatTail } from './tail.mjs';
+import receipts from './tool-receipts.cjs';
 
 const NOTIFY = '/api/console/notify-ai';
 const CONNECTION = '/api/panel/conn';
@@ -159,6 +160,11 @@ export function createDshDialogue(options = {}, { fetchImpl = fetch, now = Date.
     if (value?.ok !== true || !Array.isArray(value.messages)) throw chatError('CHAT_HISTORY_UNAVAILABLE');
     const rows = value.messages.map((row, index) => {
       const source = typeof row?.source === 'string' ? row.source : row?.source?.channel;
+      const scoped = row?.role === 'assistant' && source === 'console' && row.key === key &&
+        typeof row.requestId === 'string' && /^[a-f0-9-]{36}$/i.test(row.requestId) &&
+        row.source?.rpcId === row.requestId;
+      const toolReceipts = scoped && Array.isArray(row.toolReceipts)
+        ? row.toolReceipts.slice(0, 24).map(receipts.cleanReceipt).filter(Boolean) : [];
       return {
         id: String(row?.id ?? `${row?.role}:${row?.at}:${index}`),
         role: row?.role === 'user' ? 'user' : 'assistant',
@@ -167,6 +173,7 @@ export function createDshDialogue(options = {}, { fetchImpl = fetch, now = Date.
         ...(typeof row?.requestId === 'string' ? { requestId: row.requestId } : {}),
         ...(typeof source === 'string' ? { source } : {}),
         ...(typeof row?.replyTo === 'string' ? { replyTo: row.replyTo } : {}),
+        ...(toolReceipts.length ? { toolReceipts } : {}),
       };
     }).filter(row => row.text);
     const previous = new Set(snapshot.messages.map(row => row.id));
@@ -239,8 +246,9 @@ export function createDshDialogue(options = {}, { fetchImpl = fetch, now = Date.
     return {
       connected, busy: submitting || result === 'awaiting-log' || checkingUnknown,
       ...(existingBridge && turnState ? { turnState } : {}),
-      messages: visibleMessages.map(({ id, role, text, at, requestId, source, replyTo }) => ({
+      messages: visibleMessages.map(({ id, role, text, at, requestId, toolReceipts }) => ({
         id, role, text, at, ...(requestId ? { requestId } : {}),
+        ...(toolReceipts?.length ? { toolReceipts } : {}),
         ...(existingBridge ? { panelScoped: true } : {}),
       })),
       ...(existingBridge && visibleMessages.length < snapshot.messages.length ? { historyUnscoped: true } : {}),

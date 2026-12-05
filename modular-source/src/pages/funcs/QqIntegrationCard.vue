@@ -11,7 +11,7 @@ onActivated(() => { void loadQqIntegration(true) })
     <header>
       <div>
         <h2 id="qq-tool-title">QQ 接入</h2>
-        <p>通过 OneBot 将小鲸连接到 QQ。SnowLuma 是 SnowLumaDevs 独立开发的闭源软件，使用时需自行安装。</p>
+        <p>通过 OneBot 将伙伴连接到 QQ。SnowLuma 是 SnowLumaDevs 独立开发的闭源软件，使用时需自行安装。</p>
       </div>
       <div class="switch">
         <span role="status">{{ qqBusy ? '处理中…' : !qqReady ? '状态未知' : qqEnabled ? '已开启' : '已关闭' }}</span>
@@ -28,9 +28,11 @@ onActivated(() => { void loadQqIntegration(true) })
 </template>
 
 <style scoped>
-.integration { margin-bottom: 18px; padding: 16px 20px; border: 1px solid var(--wc-line); border-radius: var(--wc-radius-lg); background: var(--wc-panel); backdrop-filter: var(--wc-glass-filter); }
+.integration { margin-bottom: 24px; padding: 14px clamp(14px, 2cqi, 22px); border: 1px solid var(--wc-line); border-radius: var(--wc-radius-lg); background: var(--wc-panel); backdrop-filter: var(--wc-glass-filter); text-shadow: var(--wc-text-shadow); }
 header, .switch, nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
 header { justify-content: space-between; }
+header > div:first-child { flex: 1 1 270px; min-width: 0; }
+.switch { flex: 0 0 auto; gap: 9px; }
 h2 { margin: 0; color: var(--wc-ink); font-size: 15px; }
 p, .switch span { margin: 3px 0 0; color: var(--wc-muted); font-size: 12px; }
 nav, .error { margin-top: 12px; font-size: 13px; }

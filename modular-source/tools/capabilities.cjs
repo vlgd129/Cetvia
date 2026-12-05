@@ -110,6 +110,9 @@ async function capability({ item, op, payload, granted, dataDir, signal, running
     }
     case 'ui:notify': {
       if (!windows || typeof payload.text !== 'string' || !payload.text.trim() || payload.text.length > 300) throw Error('请提供 1 至 300 字的 Windows 通知内容。')
+      if (process.env.CETVIA_FULLSCREEN_QUIET_MARKER && fs.existsSync(process.env.CETVIA_FULLSCREEN_QUIET_MARKER)) {
+        return { shown: false, reason: '全屏安静模式已暂时关闭桌面通知。' }
+      }
       try {
         await exec(desktopHelper, ['notify'], {
           signal, windowsHide: true, env: { SystemRoot: process.env.SystemRoot, CETVIA_NOTIFICATION: payload.text, CETVIA_MODULE_NAME: m.name }, maxBuffer: 8192,

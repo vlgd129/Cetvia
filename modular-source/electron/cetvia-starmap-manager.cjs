@@ -139,7 +139,7 @@ function createCetviaStarmapManager({ packageRoot, local, port = 3336, databaseP
     const target = { nonce, exited: false, bridgeAccess: bridgeDbPath ? randomBytes(24).toString('hex') : '' }
     createOwnDirectory(path.join(local, 'logs'))
     const temporary = createOwnDirectory(path.join(local, 'desktop', 'temp'))
-    target.child = forkImpl(entry, ['--port', String(port), '--db', database], {
+    target.child = forkImpl(entry, ['--port', String(port), '--db', database, '--local', local], {
       execPath: nodeExecutable, execArgv: [], cwd: packageRoot, windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { ...process.env, TEMP: temporary, TMP: temporary,
         NODE_OPTIONS: '', NODE_PATH: '', NODE_COMPILE_CACHE: '', NODE_V8_COVERAGE: '',

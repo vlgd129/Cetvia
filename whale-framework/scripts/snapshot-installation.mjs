@@ -4,7 +4,7 @@ import path from 'node:path';
 import { snapshotAssets } from '../src/legacy-assets.mjs';
 
 const [root, destination] = process.argv.slice(2);
-if (!root || !destination) throw new Error('用法：node scripts/snapshot-installation.mjs 原小鲸目录 新快照绝对路径');
+if (!root || !destination) throw new Error('用法：node scripts/snapshot-installation.mjs 原安装目录 新快照绝对路径');
 const inventory = JSON.parse(fs.readFileSync(new URL('../installation-inventory.json', import.meta.url), 'utf8'));
 if (path.resolve(inventory.root) !== path.resolve(root)) throw new Error('请先为该目录重新生成盘点结果');
 const bridge = path.join(root, 'cetviabridge');

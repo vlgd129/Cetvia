@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 抖音私信直连（走小鲸自己的浏览器，不经过插件的自动回复）
+// 抖音私信直连（使用伙伴的浏览器，不经过插件的自动回复）
 // 用法：
 //   node douyin-im.mjs open                 打开/聚焦私信弹层
 //   node douyin-im.mjs read [--to 爸]       读会话列表或某个会话最近消息
@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { createDouyinBackgroundTab } from '../../douyin-read.mjs';
 
 const EDGE = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean)
   .map(dir => path.join(dir, 'Microsoft', 'Edge', 'Application', 'msedge.exe')).find(file => fs.existsSync(file));
@@ -77,11 +78,7 @@ async function ensureImTarget(port) {
     const previousPage = list.find((target) => target.type === 'page' && target.id === previous.id);
     if (isLocalDebugger(previousPage?.webSocketDebuggerUrl, port, 'page')) return previousPage;
   }
-  const response = await fetch(endpoint + '/json/new?' + encodeURIComponent(IM_URL), { method: 'PUT', signal: AbortSignal.timeout(5000) });
-  const target = response.ok ? await response.json() : null;
-  if (typeof target?.id !== 'string' || !isLocalDebugger(target.webSocketDebuggerUrl, port, 'page')) {
-    throw new Error('抖音私信浏览器无法打开专用标签页');
-  }
+  const target = await createDouyinBackgroundTab(port, IM_URL);
   fs.writeFileSync(TARGET_FILE, JSON.stringify({ port, id: target.id }), 'utf8');
   return target;
 }
@@ -103,7 +100,6 @@ await new Promise((r) => ws.addEventListener('open', r));
 await send('Page.enable');
 // FOCUS_V1：无头/后台窗口里不打开焦点模拟，CDP 点击会被页面当无效丢掉
 try { await send('Emulation.setFocusEmulationEnabled', { enabled: true }); } catch {}
-try { await send('Page.bringToFront'); } catch {}
 const ev = async (x) => { const r = await send('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true }); return r.result?.result?.value; };
 const clickAt = async (box) => {
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
@@ -119,7 +115,6 @@ async function ensureIm() {
       await send('Page.navigate', { url: 'https://www.douyin.com/user/self' });
       await sleep(9000);
       try { await send('Emulation.setFocusEmulationEnabled', { enabled: true }); } catch {}
-      try { await send('Page.bringToFront'); } catch {}
     }
   } catch {}
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -135,7 +130,6 @@ async function ensureIm() {
     })()`);
     if (!box) { await send('Page.navigate', { url: 'https://www.douyin.com/user/self' }); await sleep(9000);
       try { await send('Emulation.setFocusEmulationEnabled', { enabled: true }); } catch {}
-      try { await send('Page.bringToFront'); } catch {}
       continue; }
     await clickAt(box);
     await sleep(3000);

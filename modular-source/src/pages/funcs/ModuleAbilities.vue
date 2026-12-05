@@ -6,6 +6,7 @@ import { qqEnabled } from '@/stores/qqIntegration'
 import BridgeFeatures from './BridgeFeatures.vue'
 import ModuleRegistry from './ModuleRegistry.vue'
 import ToolPurposeList from './ToolPurposeList.vue'
+import AbilityTryButton from './AbilityTryButton.vue'
 import { bridgeToolDescriptions } from './bridgeToolDescriptions'
 import { failure, tool, type ToolPurpose } from './registryModel'
 
@@ -28,6 +29,14 @@ interface Ability {
 interface AuditEntry { at: string; tool: string; moduleId: string; message: string }
 
 const risks = { low: '低', medium: '中', high: '高' }
+const examples: Record<string, string> = {
+  douyin: '帮我在抖音找两条拍到鲸鱼的视频，附上作品标题和链接。',
+  bili_read: '帮我在哔哩哔哩搜一下鲸鱼，推荐两条视频。',
+  chat: '帮我看看 QQ 最近有哪些未读消息。',
+  admin: '帮我检查一下 QQ 连接状态。',
+  memory: '帮我找找我们之前聊到鲸鱼的记忆。',
+  persona: '帮我看看你最近记录的心情。',
+}
 const icons: Record<string, string> = {
   chat: '💬', sticker: '🙂', voice: '🎙', image: '📷', music: '♪', douyin: '♫',
   bili_read: '▶', bili_write: '✎', pc: '▣', vts: '◈', memory: '📖',
@@ -186,25 +195,28 @@ usePanelRefresh(() => {
     <ModuleRegistry manage />
     <section class="tool-registry bridge-abilities" aria-labelledby="bridge-abilities-title">
       <header class="tool-head">
-        <h2 id="bridge-abilities-title">她的能力<span v-if="modules.length">（目录 {{ modules.length }} 组 · {{ totalTools }} 个工具）</span></h2>
+        <div>
+          <h2 id="bridge-abilities-title">她的能力</h2>
+          <p v-if="modules.length" class="tool-note">{{ modules.length }} 组能力 · {{ totalTools }} 个工具</p>
+        </div>
         <button v-if="bridgeConnected || isLocal" class="tool-button subtle" type="button" :disabled="loading || busy" @click="load">刷新能力</button>
       </header>
       <p v-if="!bridgeConnected && !isLocal && !loading" class="tool-note">
-        {{ bridgeConnecting ? '正在连接本机桥接…' : '连接本机桥接后可以管理小鲸已有的能力。' }}
+        {{ bridgeConnecting ? '正在连接本机桥接…' : '连接本机桥接后即可管理伙伴已有的能力。' }}
       </p>
       <p v-if="error" role="alert" class="tool-error">{{ error }}</p>
       <p v-if="notice" role="status" class="tool-note">{{ notice }}</p>
-      <p v-if="loading && !modules.length" role="status" class="tool-note">正在读取小鲸的能力…</p>
+      <p v-if="loading && !modules.length" role="status" class="tool-note">正在读取能力列表…</p>
       <p v-if="bridgeConnected && !loading && !error && !modules.length" class="tool-note">当前桥接没有可管理的能力。</p>
       <template v-if="modules.length">
         <div class="tool-bar">
-          <input v-model="query" type="search" aria-label="搜索小鲸的能力" placeholder="搜索能力、工具名或说明">
+          <input v-model="query" type="search" aria-label="搜索伙伴能力" placeholder="搜索能力、工具名或说明">
           <button type="button" class="tool-button" :aria-expanded="showAudit" @click="toggleAudit">拦截记录</button>
         </div>
         <p class="tool-note ability-totals">开 {{ enabledCount }} · 关 {{ installed.length - enabledCount }}
           <span v-if="uninstalled.length"> · 已卸载 {{ uninstalled.length }}</span>
           · {{ blockedLabel(blockedToday, blocked24h) }}</p>
-        <p v-if="isLocal" class="tool-note ability-policy">小鲸可以在 Cetvia 聊天里调用已接入的工具。需要账号的工具请先连接对应服务。</p>
+        <p v-if="isLocal" class="tool-note ability-policy">伙伴可以在 Cetvia 聊天中调用已接入的工具。需要账号的工具请先连接对应服务。</p>
         <p v-else class="tool-note ability-policy">每个工具仍受会话模式及原有权限限制。</p>
         <section v-if="showAudit" class="tool-surface ability-archive" aria-label="拦截记录">
           <p v-if="auditError" class="tool-error" role="alert">{{ auditError }}</p>
@@ -225,18 +237,24 @@ usePanelRefresh(() => {
               <h3>{{ item.name }}</h3>
               <span class="status" :data-state="status.state">{{ status.text }}</span>
             </div>
-            <p class="tool-note">{{ item.tools.length }} 个工具 <span class="ability-risk">· {{ risk === '未评级' ? risk : risk + '风险' }}</span></p>
-            <p v-if="isLocal" class="tool-note">{{ item.nativeCount || 0 }} 个已接入 Cetvia 聊天</p>
-            <p class="tool-note">{{ blocked }}</p>
-            <p class="tool-note">最近调用 <time v-if="called" :datetime="item.lastCallAt || undefined">{{ called }}</time><template v-else>暂无调用记录</template></p>
-            <p v-if="!item.enabled" class="tool-note">关闭后，小鲸调用时会收到已关闭提示。</p>
-            <p class="tool-note">最近拦截 {{ item.lastError ? timeLabel(item.lastError.at) + ' · ' + item.lastError.tool : '无' }}</p>
+            <p class="tool-note ability-count">{{ item.tools.length }} 个工具<span v-if="isLocal"> · {{ item.nativeCount || 0 }} 个已接入 Cetvia 聊天</span></p>
+            <p class="tool-note ability-risk">{{ risk === '未评级' ? risk : risk + '风险' }}</p>
+            <p v-if="!item.enabled" class="tool-note">关闭后，调用此能力会收到已关闭提示。</p>
             <ToolPurposeList :items="tools" :open="Boolean(searchTerm)" />
+            <details class="ability-members activity">
+              <summary>调用记录</summary>
+              <p class="tool-note">最近调用 <time v-if="called" :datetime="item.lastCallAt || undefined">{{ called }}</time><template v-else>暂无调用记录</template></p>
+              <p class="tool-note">{{ blocked }}</p>
+              <p class="tool-note">最近拦截 {{ item.lastError ? timeLabel(item.lastError.at) + ' · ' + item.lastError.tool : '无' }}</p>
+            </details>
             <div v-if="confirming === item.id" class="detail-actions" role="group" :aria-label="'确认卸载 ' + item.name">
               <button type="button" class="tool-button danger" :disabled="busy || loading" @click="update(item, { installed: false }, '卸载')">确认卸载</button>
               <button type="button" class="tool-button" :disabled="busy" @click="confirming = undefined">取消</button>
             </div>
             <div v-else class="detail-actions">
+              <AbilityTryButton v-if="item.enabled && (!isLocal || (item.nativeCount || 0) > 0)"
+                :ability="{ id: item.id }" :name="item.name" :disabled="busy || loading"
+                :prompt="examples[item.id] || ('我想试试「' + item.name + '」。请看看这项能力里有哪些工具，给我一个可以尝试的例子。')" />
               <button type="button" class="tool-button" :disabled="busy || loading" :aria-label="(item.enabled ? '关闭 ' : '开启 ') + item.name"
                 @click="update(item, { enabled: !item.enabled }, item.enabled ? '关闭' : '开启')">{{ item.enabled ? '关闭' : '开启' }}</button>
               <button type="button" class="tool-button" :disabled="busy || loading" :aria-label="'卸载 ' + item.name" @click="confirming = item.id">卸载</button>

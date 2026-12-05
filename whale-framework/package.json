@@ -3,7 +3,7 @@
   "version": "0.6.0-rc.10",
   "private": true,
   "type": "module",
-  "description": "小鲸独立框架：记忆迁移、OneBot 客户端、受控写操作与消息持久化",
+  "description": "Cetvia 独立框架：记忆迁移、OneBot 客户端、受控写操作与消息持久化",
   "engines": {
     "node": ">=24"
   },

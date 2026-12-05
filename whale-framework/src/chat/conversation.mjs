@@ -19,7 +19,7 @@ export class Conversation {
         if (applicationId === APPLICATION_ID) return;
         const version = this.#db.prepare('PRAGMA user_version').get().user_version;
         if (applicationId || version || this.#db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) {
-          throw new Error('此文件不是小鲸本地聊天数据库。');
+          throw new Error('此文件不是 Cetvia 本地聊天数据库。');
         }
         this.#db.exec(`
           PRAGMA application_id = ${APPLICATION_ID};

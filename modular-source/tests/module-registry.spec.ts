@@ -156,7 +156,7 @@ describe('能力模块', () => {
     await settle()
     expect(bridge).toHaveBeenCalledWith('create', { id: expect.stringMatching(/^custom-[a-f0-9]{8}$/),
       name: '日报说明', description: '日报的提交时间', template: 'text', text: '每天下午五点前提交。' })
-    expect(root.textContent).toContain('已创建并安装「日报说明」。小鲸可调用。')
+    expect(root.textContent).toContain('已创建并安装「日报说明」。伙伴可在聊天中调用。')
     expect(root.find('H2', '日报说明')).toBeDefined()
     expect(root.find('BUTTON', '执行动作')).toBeDefined()
   })
@@ -228,7 +228,7 @@ describe('能力模块', () => {
     expect(root.textContent).toContain('请在详情中授权')
     expect(root.textContent).toContain('此插件的动作可由你在功能页调用。')
     await click('停用')
-    expect(root.textContent).toContain('小鲸调用这个模块时会收到已停用提示')
+    expect(root.textContent).toContain('调用这个模块时会收到已停用提示')
     await click('返回模块列表')
     expect(root.find('BUTTON', '倒数')?.props['data-state']).toBe('disabled')
     await click('倒数')
@@ -246,7 +246,7 @@ describe('能力模块', () => {
 
   it('桥接能力根据接口状态显示开关、已卸载和被拦截的记录', async () => {
     const entry = { at: '2026-12-03T12:00:00Z', tool: 'dy_view', moduleId: 'douyin', message: '这个能力现在是关闭的' }
-    const douyin = { id: 'douyin', name: '刷抖音', tools: ['dy_view', 'future_video_tool'], risk: 'high', installed: true, enabled: true, blocked24h: 2, lastError: entry }
+    const douyin = { id: 'douyin', name: '刷抖音', tools: ['dy_view', 'dy_search', 'dy_next', 'future_video_tool'], risk: 'high', installed: true, enabled: true, blocked24h: 2, lastError: entry }
     bridge.mockImplementation(async (operation, input) => {
       if (operation === 'abilityRegistry') return { apiVersion: 1, modules: [{ ...douyin }], blocked24h: 2 }
       if (operation === 'abilityAudit') return { entries: [entry] }
@@ -264,12 +264,14 @@ describe('能力模块', () => {
     expect(disclosure?.find('STRONG', bridgeToolDescriptions.dy_view.title)).toBeDefined()
     expect(disclosure?.find('P', bridgeToolDescriptions.dy_view.description)).toBeDefined()
     expect(disclosure?.find('CODE', 'dy_view')).toBeDefined()
+    expect(disclosure?.find('STRONG', '搜索抖音视频')).toBeDefined()
+    expect(disclosure?.find('STRONG', '看下一条抖音')).toBeDefined()
     expect(disclosure?.find('LI', 'future_video_tool')?.textContent).toContain('尚未提供此工具的中文说明')
     expect(root.textContent).toContain('近 24 小时拦截 2 次')
     expect(root.find('P', '最近拦截')?.textContent).toContain('dy_view')
     await click('关闭')
     expect(bridge).toHaveBeenCalledWith('abilityUpdate', { ...credentials, id: 'douyin', enabled: false })
-    expect(root.textContent).toContain('关闭后，小鲸调用时会收到已关闭提示。')
+    expect(root.textContent).toContain('关闭后，调用此能力会收到已关闭提示。')
     await click('卸载')
     await click('确认卸载')
     expect(root.textContent).toContain('已卸载的桥接能力 · 1')

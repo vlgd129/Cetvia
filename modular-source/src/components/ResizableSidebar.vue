@@ -4,22 +4,26 @@ import AppSidebar from './AppSidebar.vue'
 
 const storageKey = 'cetvia.sidebar-width'
 const defaultWidth = 224
+const compactWidth = 60
 const desktopMin = 152
 const desktopMax = 400
 const keyStep = 12
 
-function readWidth() {
+function readWidth(key: string, fallback: number) {
   try {
-    const stored = Number(localStorage.getItem(storageKey))
+    const stored = Number(localStorage.getItem(key))
     if (Number.isFinite(stored) && stored > 0) return Math.min(desktopMax, Math.round(stored))
   } catch { /* The divider also works when local storage is unavailable. */ }
-  return defaultWidth
+  return fallback
 }
 
-const preferredWidth = ref(readWidth())
+const desktopPreference = ref(readWidth(storageKey, defaultWidth))
+const compactPreference = ref(readWidth(storageKey + '.compact', compactWidth))
 const viewportWidth = ref(typeof window === 'undefined' ? 980 : window.innerWidth)
-const minWidth = computed(() => Math.min(desktopMin, Math.floor(viewportWidth.value * 0.3)))
+const compact = computed(() => viewportWidth.value <= 680)
+const preferredWidth = computed(() => compact.value ? compactPreference.value : desktopPreference.value)
 const maxWidth = computed(() => Math.min(desktopMax, Math.floor(viewportWidth.value * 0.42)))
+const minWidth = computed(() => Math.min(compact.value ? compactWidth : desktopMin, maxWidth.value))
 const previewWidth = ref<number>()
 const width = computed(() => limitWidth(previewWidth.value ?? preferredWidth.value))
 let drag: { id: number; x: number; width: number } | undefined
@@ -29,8 +33,9 @@ function limitWidth(value: number) {
 }
 
 function saveWidth(value: number) {
-  preferredWidth.value = value
-  try { localStorage.setItem(storageKey, String(value)) }
+  const preference = compact.value ? compactPreference : desktopPreference
+  preference.value = value
+  try { localStorage.setItem(compact.value ? storageKey + '.compact' : storageKey, String(value)) }
   catch { /* Keep the choice for this window. */ }
 }
 
@@ -90,7 +95,7 @@ onUnmounted(() => window.removeEventListener('resize', onWindowResize))
       tabindex="0" title="拖动调整导航栏宽度，双击恢复默认"
       @pointerdown="startResize" @pointermove="resize" @pointerup="finishResize"
       @pointercancel="finishResize" @lostpointercapture="finishResize" @keydown="resizeWithKeys"
-      @dblclick="saveWidth(defaultWidth)" />
+      @dblclick="saveWidth(compact ? compactWidth : defaultWidth)" />
   </div>
 </template>
 
@@ -105,6 +110,7 @@ onUnmounted(() => window.removeEventListener('resize', onWindowResize))
   position: absolute;
   inset: 0 0 0 auto;
   width: 12px;
+  z-index: 1;
   cursor: col-resize;
   touch-action: none;
   user-select: none;
@@ -117,15 +123,15 @@ onUnmounted(() => window.removeEventListener('resize', onWindowResize))
 }
 .sidebar-divider::before {
   inset-block: 0;
-  width: 2px;
+  width: 1px;
 }
 .sidebar-divider::after {
   top: 50%;
-  right: 1px;
+  right: 0;
   width: 3px;
-  height: 30px;
+  height: 22px;
   border-radius: 3px;
-  background: var(--wc-muted);
+  background: color-mix(in srgb, var(--wc-muted) 46%, transparent);
   transform: translateY(-50%);
 }
 .sidebar-divider:hover::before,
@@ -134,7 +140,7 @@ onUnmounted(() => window.removeEventListener('resize', onWindowResize))
 .sidebar-divider:hover::after,
 .sidebar-divider:focus-visible::after,
 .sidebar-divider.is-resizing::after {
-  background: var(--wc-ink);
+  background: var(--wc-focus);
 }
 .sidebar-divider:focus-visible {
   outline: 2px solid var(--wc-ink);

@@ -41,4 +41,13 @@ onDeactivated(() => { active = false })
 <style scoped>
 .route-panel { flex: 1; min-height: 0; overflow: auto; padding: 20px var(--wc-content-gutter) 42px; }
 .route-panel--chat { padding: 0; overflow: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-interface-motion='on'] .route-panel:not(.route-panel--chat) > * {
+    animation: page-appear 240ms cubic-bezier(.18,.7,.25,1);
+  }
+}
+@keyframes page-appear {
+  from { opacity: .68; transform: translateY(5px); }
+  to { opacity: 1; transform: none; }
+}
 </style>

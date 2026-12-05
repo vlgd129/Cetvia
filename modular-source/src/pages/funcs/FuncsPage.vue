@@ -15,24 +15,28 @@ const tab = ref<'abilities' | 'tools'>('abilities')
 </script>
 
 <template>
-  <QqIntegrationCard v-if="managesQqIntegration" />
-  <div v-if="hasRegistry" class="feature-tabs" aria-label="功能页视图">
-    <button type="button" :aria-pressed="tab === 'abilities'" @click="tab = 'abilities'">能力模块</button>
-    <button type="button" :aria-pressed="tab === 'tools'" @click="tab = 'tools'">功能模块</button>
+  <div class="feature-page">
+    <div v-if="hasRegistry" class="feature-tabs" role="group" aria-label="功能页视图">
+      <button type="button" :aria-pressed="tab === 'abilities'" @click="tab = 'abilities'">能力模块</button>
+      <button type="button" :aria-pressed="tab === 'tools'" @click="tab = 'tools'">功能模块</button>
+    </div>
+    <QqIntegrationCard v-if="managesQqIntegration" />
+    <KeepAlive>
+      <ModuleAbilities v-if="hasRegistry && tab === 'abilities'"
+        :bridge-connected="!!auth?.loggedIn" :bridge-connecting="!!auth?.initializing" />
+      <ModuleRegistry v-else-if="hasRegistry && tab === 'tools'" />
+      <CetviaWorkspacePage v-else-if="auth && !auth.loggedIn" page="funcs" />
+      <BridgeFeatures v-else />
+    </KeepAlive>
   </div>
-  <KeepAlive>
-    <ModuleAbilities v-if="hasRegistry && tab === 'abilities'"
-      :bridge-connected="!!auth?.loggedIn" :bridge-connecting="!!auth?.initializing" />
-    <ModuleRegistry v-else-if="hasRegistry && tab === 'tools'" />
-    <CetviaWorkspacePage v-else-if="auth && !auth.loggedIn" page="funcs" />
-    <BridgeFeatures v-else />
-  </KeepAlive>
 </template>
 
 <style scoped>
-.feature-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; border-bottom: 1px solid var(--wc-line); }
-.feature-tabs button { padding: 7px 13px 10px; font: inherit; color: var(--wc-muted); background: transparent; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
-.feature-tabs [aria-pressed="true"] { color: var(--wc-ink); border-color: var(--wc-accent-2); }
+.feature-page { max-width: 1160px; margin-inline: auto; container: features / inline-size; }
+.feature-tabs { display: flex; flex-wrap: wrap; gap: 4px; width: fit-content; margin-bottom: 18px; padding: 3px; border: 1px solid var(--wc-line); border-radius: 12px; background: var(--wc-panel); }
+.feature-tabs button { min-height: 34px; padding: 5px 16px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--wc-ink-2); font: inherit; font-size: 13px; cursor: pointer; }
+.feature-tabs [aria-pressed="true"] { color: var(--wc-ink); border-color: var(--wc-line); background: var(--wc-warm); font-weight: 650; }
+.feature-tabs button:hover { color: var(--wc-ink); }
 .feature-tabs button:focus-visible { outline: 2px solid var(--wc-accent-2); outline-offset: 2px; }
 </style>
 

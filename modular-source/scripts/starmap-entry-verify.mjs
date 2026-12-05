@@ -60,7 +60,7 @@ try {
     const result = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
     assert.equal(result.exceptionDetails, undefined, JSON.stringify(result.exceptionDetails)); return result.result.value;
   };
-  const snap = () => run(`({zoom:G.zoom,selected:G.selected,panel:!$('panel').hidden,entry:entry&&{id:entry.id,started:entry.started,target:entry.zoom},silk:silk&&{id:silk.id,count:silk.edges.size,elapsed:performance.now()-silk.started,fullAt:silk.fullAt},auto:G.autoRot,now:performance.now()})`);
+  const snap = () => run(`({zoom:G.zoom,selected:G.selected,panel:!$('panel').hidden,entry:entry&&{id:entry.id,returning:!!entry.returning},silk:silk&&{id:silk.id,count:silk.edges.size},camera:cameraPose(),now:performance.now()})`);
   const screenshot = async name => { await writeFile(path.join(output, name), Buffer.from((await call('Page.captureScreenshot', { format: 'png' })).data, 'base64')); report.screenshots.push(name); };
   await call('Runtime.enable'); await call('Page.enable'); await call('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
   await call('Emulation.setDeviceMetricsOverride', { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false });
@@ -71,31 +71,34 @@ try {
     window.__silkPaths=[];const move=ctx.moveTo.bind(ctx),curve=ctx.quadraticCurveTo.bind(ctx);let start;
     ctx.moveTo=(x,y)=>{start={x,y};return move(x,y)};
     ctx.quadraticCurveTo=(cx,cy,x,y)=>{
-      if(silk&&ctx.shadowBlur===8)window.__silkPaths.push({at:performance.now()-silk.started,start:{...start},control:{x:cx,y:cy},end:{x,y},alpha:ctx.globalAlpha});
+      if(silk&&ctx.strokeStyle==='#d9efff'&&ctx.globalCompositeOperation==='screen')window.__silkPaths.push({at:performance.now()-silk.started,start:{...start},control:{x:cx,y:cy},end:{x,y},alpha:ctx.globalAlpha});
       return curve(cx,cy,x,y);
     };
   })()`);
   await screenshot('00-星图全景.png');
-  const point = await run(`(() => { const v=sceneViewport(); const item=G.projs.find(({p})=>p.x>v.left+30&&p.x<v.right-30&&p.y>v.top+30&&p.y<v.bottom-30);return{id:item.n.id,x:item.p.x,y:item.p.y,zoom:G.zoom};})()`);
+  const point = await run(`(() => { const v=sceneViewport(); const item=G.projs.find(({n,p})=>p.x>v.left+30&&p.x<v.right-30&&p.y>v.top+30&&p.y<v.bottom-30&&hitAt(p.x,p.y)?.id===n.id&&selectedEdges(n.id).length>=2);return{id:item.n.id,x:item.p.x,y:item.p.y,zoom:G.zoom,camera:cameraPose()};})()`);
   await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
   await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 });
+  const clickTime = await run('performance.now()');
   await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 });
   await delay(210);
   const midway = await snap();
   assert.equal(midway.selected, point.id); assert.equal(midway.panel, false); assert.ok(midway.entry);
-  assert.ok(midway.zoom > point.zoom && midway.zoom < Math.min(6, point.zoom * 2.1));
+  const focusZoom = Math.min(8, point.zoom * 4.2);
+  assert.ok(midway.zoom > point.zoom && midway.zoom < focusZoom);
   await screenshot('01-放大中.png');
   await until(() => run('!entry && !!silk && !$(' + JSON.stringify('panel') + ').hidden'), 'Panel after focus', 1500);
   const opened = await snap();
-  assert.ok(Math.abs(opened.zoom - Math.min(6, point.zoom * 2.1)) < 0.00001);
-  const centerError = await run('(() => {const n=G.byId.get(G.selected),p=project(n.x,n.y,n.z),c=viewCenter();return Math.hypot(p.x-c.x,p.y-c.y)})()');
-  assert.ok(centerError < 0.01, 'Focused star stays at usable viewport center after panel opens');
+  assert.equal(opened.zoom,focusZoom);
+  const placement = await run(`(() => {const n=G.byId.get(G.selected),p=project(n.x,n.y,n.z),c=viewCenter();
+    return {horizontalError:Math.abs(p.x-c.x),starAboveCard:$('panel').offsetTop-p.y,starBelowTools:p.y-sceneTools.getBoundingClientRect().bottom};})()`);
+  assert.ok(placement.horizontalError<.01&&placement.starAboveCard>20&&placement.starBelowTools>0, 'The focused star stays centered horizontally and visible above its card');
   await delay(180); await screenshot('02-面板与丝线.png');
   await until(() => run('silk===null'), 'Silk returns to regular styling', 6000);
   const settled = await snap(); assert.equal(settled.panel, true); assert.equal(settled.entry, null); assert.equal(settled.silk, null);
   await screenshot('03-静置恢复.png');
   report.canvasEntry = { id: point.id, initialZoom: point.zoom, midZoom: midway.zoom, panelHiddenDuringFocus: true, finalZoom: opened.zoom,
-    observedFocusMs: Math.round(opened.now - midway.entry.started), centerError, edgeCount: opened.silk.count, settled: true };
+    observedFocusMs: Math.round(opened.now - clickTime), placement, edgeCount: opened.silk.count, settled: true };
   const silkPaths = await run(`(() => {
     const n=G.byId.get(G.selected),center=project(n.x,n.y,n.z),edges=selectedEdges(n.id),result=[];
     for(const edge of edges){const a=project(...['x','y','z'].map(k=>G.byId.get(edge.a)[k])),b=project(...['x','y','z'].map(k=>G.byId.get(edge.b)[k]));
@@ -111,14 +114,27 @@ try {
   report.silk = { directedFromSelected: true, delaysMs: [0,90], growthMs:520, holdMs:1600, fadesBeforeRegularStyle:true, observations:silkPaths };
 
   // DOM clicks use the same listeners users reach from the list, including rapid changes.
-  await run('closePanel();G.showList=true;updateFilters();fit();document.querySelectorAll("#results .result")[1].click()');
+  const closing = await run(`(() => { const before=cameraPose();$('panelX').click();return {before,after:cameraPose()};})()`);
+  assert.deepEqual(closing.before,closing.after);
+  await until(() => run('!entry && $("panel").hidden'), 'Original overview restored', 2500);
+  assert.deepEqual((await snap()).camera,point.camera);
+  await run('$("listButton").click();document.querySelectorAll("#results .result")[1].click()');
   const firstList = await snap(); await delay(90);
-  await run('document.querySelectorAll("#results .result")[2].click()');
+  const retarget = await run(`(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const returning=entry?.returning,before=cameraPose();
+      document.querySelectorAll("#results .result")[2].click();
+      resolve({returning,before,after:cameraPose()});
+    })));
+  })()`);
+  assert.equal(retarget.returning,true);
+  assert.deepEqual(retarget.after,retarget.before);
   const secondList = await snap(); assert.notEqual(firstList.selected, secondList.selected); assert.equal(secondList.panel, false);
   await until(() => run('!entry && !$(' + JSON.stringify('panel') + ').hidden'), 'Interrupted list selection completes', 1800);
   assert.equal((await snap()).selected, secondList.selected);
   assert.equal(await run('silk?.id'), secondList.selected);
-  report.interruption = { oldId: firstList.selected, finalId: secondList.selected, stalePanelSuppressed: true, oneSilkSequence: true };
+  report.interruption = { oldId: firstList.selected, finalId: secondList.selected, stalePanelSuppressed: true, oneSilkSequence: true, restoresOverview: true, retargetsReturnContinuously: true };
   await run('fit()'); assert.equal((await snap()).silk, null); assert.equal((await snap()).entry, null);
   await run('closePanel();document.querySelectorAll("#results .result")[1].click();setAuto(true)');
   assert.equal((await snap()).entry,null);assert.equal((await snap()).silk,null);
@@ -127,15 +143,20 @@ try {
   assert.equal(hovered, 'node'); report.manualControls = { fitCancels: true, rotationCancelsEntry:true, rotationResumes: true, hoverStillFindsStars: true };
 
   await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-  const beforeReduced = await run('G.zoom');
+  await until(() => run('reduced'), 'Reduced motion enabled');
+  await run('closePanel()');
+  const beforeReduced = await run('cameraPose()');
   await run('document.querySelectorAll("#results .result")[3].click()');
   const staticState = await snap(); assert.equal(staticState.panel, true); assert.equal(staticState.entry, null); assert.equal(staticState.silk, null);
-  assert.equal(staticState.zoom, Math.min(6, beforeReduced * 2.1));
+  assert.equal(staticState.zoom, Math.min(8, beforeReduced.zoom * 4.2));
   await screenshot('04-减少动态终态.png'); report.reducedMotion = { directFinalState: true, noEntryOrSilk: true };
+  await run('$("panelX").click()');
+  assert.deepEqual((await snap()).camera,beforeReduced);
   await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
   await until(() => run('!reduced'), 'Motion preference restored');
   await run('G.zoom=5;document.querySelectorAll("#results .result")[4].click()');
-  assert.equal((await snap()).entry.target, 6); await run('fit()');
+  await until(() => run('!entry && !$("panel").hidden'), 'Focus at zoom limit', 2500);
+  assert.equal((await snap()).zoom, 8); await run('fit()');
   assert.deepEqual(errors, []); assert.deepEqual(unexpectedRequests, []);
   report.zoomLimit = true; report.unexpectedRequests = unexpectedRequests; report.status = 'passed';
 } catch (error) {

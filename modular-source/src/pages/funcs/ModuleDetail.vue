@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, shallowRef, watch } from 'vue'
 import ToolPurposeList from './ToolPurposeList.vue'
+import AbilityTryButton from './AbilityTryButton.vue'
 import { actionPayload, configPayload, failure, frameDocument, localStarMapPage, localToolPurposes, modelEligible, permissions, sources, statuses, tool,
   type Action, type Detail, type FieldValue, type ModuleCard } from './registryModel'
 
@@ -18,9 +19,9 @@ const canInvoke = computed(() => compatible.value && enabled.value && current.va
 const invocationHint = computed(() => {
   if (current.value.source !== 'user' || !current.value.actions.length || !enabled.value) return ''
   if (!modelEligible(current.value)) return '此插件的动作可由你在功能页调用。'
-  if (!current.value.authorized) return '授权并完成必填设置后，小鲸可调用。'
-  if (!canInvoke.value) return '小鲸可在此插件配置完成后调用。'
-  return '小鲸可调用此插件。'
+  if (!current.value.authorized) return '授权并完成必填设置后，伙伴即可调用。'
+  if (!canInvoke.value) return '完成插件配置后，伙伴即可调用。'
+  return '伙伴可在聊天中调用此插件。'
 })
 const uninstallPrompt = ref(false)
 const purgeConfig = ref(false)
@@ -211,6 +212,9 @@ watch(() => props.card, card => {
     <p v-if="loading" class="tool-note" role="status">正在读取模块…</p>
     <p v-if="error" class="tool-error" role="alert">{{ error }} <button type="button" class="tool-button" :disabled="busy || loading" @click="load">重试</button></p>
     <p v-if="notice" class="tool-note" role="status">{{ notice }}</p>
+    <AbilityTryButton v-if="detail && canInvoke && modelEligible(current) && action" :ability="{ id: current.id, module: true }"
+      :name="current.name" :disabled="busy || loading"
+      :prompt="'请用「' + current.name + '」的「' + action.label + '」帮我试一下。' + (Object.keys(action.args).length ? '如果缺少参数，请先问我。' : '告诉我实际运行的结果。')" />
     <template v-if="manage && current.source !== 'external'">
       <div class="detail-actions">
         <button type="button" class="tool-button" :disabled="busy || loading" @click="changeLifecycle('enable')">{{ enabled ? '停用' : '启用' }}</button>
@@ -218,7 +222,7 @@ watch(() => props.card, card => {
           :title="current.source === 'builtin' ? '随包内置，只能停用' : undefined"
           :disabled="busy || loading || current.source === 'builtin'" @click="uninstallPrompt = true; purgeConfig = false">卸载</button>
       </div>
-      <p v-if="!enabled" class="tool-note">小鲸调用这个模块时会收到已停用提示。</p>
+      <p v-if="!enabled" class="tool-note">调用这个模块时会收到已停用提示。</p>
       <section v-if="uninstallPrompt" class="frame-prompt uninstall-prompt" role="region" aria-label="卸载选项">
         <strong>卸载「{{ current.name }}」</strong>
         <label><input type="checkbox" v-model="purgeConfig">同时删除配置</label>

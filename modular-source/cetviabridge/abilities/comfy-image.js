@@ -1,7 +1,7 @@
 /**
  * comfy-image.js — 本地出图（ComfyUI，127.0.0.1:8188）
  *
- * LOCAL_IMAGE_V1（2026-11-23 主人「好」＝让小鲸的画图也走本地 LoRA）：
+ * LOCAL_IMAGE_V1：使用本机 LoRA 生成伙伴自画像。
  * 她原来调的是云端 gpt-image-2，画出来的人每次都不一样、还要按张付费。
  * 现在优先走本机：
  *   - 画「她自己」→ SD1.5(AnythingV5) + jinger LoRA（脸固定、免费）
@@ -17,13 +17,13 @@ const ZI = { unet: 'z_image_turbo_nvfp4.safetensors', clip: 'qwen_3_4b_fp4_mixed
 const NEG_TAGS = 'lowres, bad anatomy, bad hands, extra fingers, fused fingers, missing fingers, mutated hands, extra limbs, worst quality, low quality, jpeg artifacts, watermark, signature, text, censored';
 
 /** 判断这张图是画「她自己」还是画场景。 */
-function wantsHer(prompt) {
+function wantsHer(prompt, companionName) {
   // 她的画绝大多数是自画像：出现任何「人物/衣着/五官」词就算画她；
   // 既没有人物词、又明显是纯场景（海、山、城市、鲸鱼）才走 Z-Image。
-  const person = /(自己|她|小鲸|鲸娘|画我|自画像|蓝发|蓝头发|鲸鱼耳|尾巴|jinger|whale girl|mermaid|1girl|girl|女孩|少女|姑娘|女性|人物|肖像|portrait|woman|裙子|白裙|女仆|头发|眼睛|脸)/i;
+  const person = /(自己|她|伙伴|鲸娘|画我|自画像|蓝发|蓝头发|鲸鱼耳|尾巴|jinger|whale girl|mermaid|1girl|girl|女孩|少女|姑娘|女性|人物|肖像|portrait|woman|裙子|白裙|女仆|头发|眼睛|脸)/i;
   const scene = /(风景|场景|海面|海浪|海边|山|森林|城市|天空|星空|月亮|鲸鱼|房间|桌面|静物|landscape|scenery|ocean|sea|forest|city|sky|whale)/i;
   const t = String(prompt || '');
-  return person.test(t) || !scene.test(t);
+  return Boolean(companionName && t.includes(companionName)) || person.test(t) || !scene.test(t);
 }
 
 /** 把她的自然语言描述整理成 SD 提示词（补质量词与触发词）。 */
@@ -89,8 +89,8 @@ async function comfyUp() {
  * 本地生成一张图。
  * @returns {Promise<{file:string, model:string, seconds:number}|null>} 失败返回 null
  */
-export async function generateLocal({ prompt, size, stateDirectory, outputDirectory } = {}) {
-  // LOCAL_IMAGE_OFF_V1（2026-11-23 18:32 主人：「把小鲸的生图换成 image2，本地我留着自己弄」）：
+export async function generateLocal({ prompt, size, companionName, stateDirectory, outputDirectory } = {}) {
+  // LOCAL_IMAGE_OFF_V1：允许为伙伴关闭本机生图。
   // 这个标记文件存在时，她的 draw_picture 直接跳过本机、走云端 gpt-image-2。
   // 本地 ComfyUI 仍归我这边用（我的脚本直接 import 这个模块不受影响）。
   try {
@@ -100,7 +100,7 @@ export async function generateLocal({ prompt, size, stateDirectory, outputDirect
   } catch {}
   if (!(await comfyUp())) return null;
   const { w, h } = sizeToWH(size);
-  const her = wantsHer(prompt);
+  const her = wantsHer(prompt, companionName);
   const wf = her ? sdWorkflow({ prompt, w, h, seed: Math.floor(Math.random() * 1e9) })
                  : ziWorkflow({ prompt, w, h, seed: Math.floor(Math.random() * 1e9) });
   const t0 = Date.now();

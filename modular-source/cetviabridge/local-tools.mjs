@@ -205,7 +205,7 @@ export function createCetviaLocalTools({ local, databasePath, readUsage, clock =
   }
 
   const handlers = {
-    memory_remember: args => store().remember(args),
+    memory_remember: (args, origin) => store().remember(args, origin),
     memory_search: args => handlers.memory_query({ ...args, query: text(args.query, 160) }),
     memory_query({ level, query, project, limit, offset }) {
       const { items, total } = store().list({
@@ -217,7 +217,7 @@ export function createCetviaLocalTools({ local, databasePath, readUsage, clock =
     memory_read: args => ({ item: presentMemory(store().read(args), 4000) }),
     memory_project: args => handlers.memory_query({ ...args, project: text(args.project, 128) }),
     memory_update: args => ({ item: store().update(args) }),
-    memory_note: args => store().remember({ ...args, level: 'fact' }),
+    memory_note: (args, origin) => store().remember({ ...args, level: 'fact' }, origin),
     memory_clear({ level, ids, confirm }) {
       if (confirm !== 'DELETE_LOCAL_MEMORY') throw failure('CETVIA_LOCAL_TOOL_CONFIRMATION_REQUIRED');
       return { removed: store().remove({ level, ids }) };
@@ -229,8 +229,8 @@ export function createCetviaLocalTools({ local, databasePath, readUsage, clock =
       persist('entity', text(note, 1000, true) ?? '', judgment, 'entity:' + id);
       return { entityId: id, judgment };
     },
-    qq_learn({ term, meaning, project }) {
-      return store().remember({ level: 'fact', title: text(term, 80), content: text(meaning, 1500), project });
+    qq_learn({ term, meaning, project }, origin) {
+      return store().remember({ level: 'fact', title: text(term, 80), content: text(meaning, 1500), project }, origin);
     },
     qq_feel({ action, mood, note, limit }) {
       if (action === 'list') return { items: select('feeling', limit) };
@@ -272,7 +272,7 @@ export function createCetviaLocalTools({ local, databasePath, readUsage, clock =
         ? 'CETVIA_LOCAL_TOOL_CONFIRMATION_REQUIRED' : 'CETVIA_MEMORY_DISABLED');
     }
     validateArgs(args, localToolDefinitions[name]);
-    return handlers[aliases[name] ?? name](args);
+    return handlers[aliases[name] ?? name](args, options.origin);
   }
 
   function close() {

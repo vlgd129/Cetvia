@@ -76,13 +76,13 @@ function memoryColumns(level, compact = false) {
     ? "substr(content, 1, " + previewLength + ") AS content, length(content) > " + previewLength + " AS hasMoreContent"
     : "content";
   return "'" + level + "' AS level, id, title, importance, hit_count, created_at, updated_at, " +
-    subjectFor(level) + " AS subject, " + contentColumns;
+    subjectFor(level) + " AS subject, (source_session GLOB 'cetvia-chat:v1:*' OR source_session GLOB 'cetvia-star:v1:*') AS hasOrigin, " + contentColumns;
 }
 
 function fromRow(row, compact = false) {
   return { id: row.level + ':' + row.id, ts: row.updated_at || row.created_at, scope: 'owner',
     subject: row.subject, content: String(row.content), title: row.title, level: row.level,
-    importance: row.importance, hits: row.hit_count, depth: 0,
+    importance: row.importance, hits: row.hit_count, depth: 0, ...(row.hasOrigin ? { hasOrigin: true } : {}),
     ...(compact ? { hasMoreContent: Boolean(row.hasMoreContent) } : {}) };
 }
 
@@ -126,14 +126,15 @@ export function readStarmapMemory(file, { limit = 500 } = {}) {
     if (!isEnabled(db)) return empty();
     const n = Number.isSafeInteger(limit) ? Math.max(1, Math.min(2000, limit)) : 500;
     const sources = levels.map(level => `SELECT '${level}' AS level, id, title, content, importance,
-      hit_count, created_at, updated_at, ${['soul', 'user'].includes(level) ? 'NULL' : 'project'} AS project
+      hit_count, created_at, updated_at, (source_session GLOB 'cetvia-chat:v1:*' OR source_session GLOB 'cetvia-star:v1:*') AS hasOrigin, ${['soul', 'user'].includes(level) ? 'NULL' : 'project'} AS project
       FROM ${level} WHERE status='active'`).join(' UNION ALL ');
     const counts = db.prepare(`SELECT level, COUNT(*) AS count FROM (${sources}) GROUP BY level`).all();
     const rows = db.prepare(`SELECT * FROM (${sources}) ORDER BY updated_at DESC, level, id LIMIT ?`).all(n);
     const memories = rows.map(row => ({ id: row.level + ':' + row.id,
       ts: row.updated_at || row.created_at, scope: 'owner',
       subject: row.project || labels[row.level], content: String(row.content).slice(0, 4000),
-      title: row.title, level: row.level, importance: row.importance, hits: row.hit_count, depth: 0 }));
+      title: row.title, level: row.level, importance: row.importance, hits: row.hit_count, depth: 0,
+      ...(row.hasOrigin ? { hasOrigin: true } : {}) }));
     const groups = new Map();
     for (const item of memories) {
       const key = item.scope + '\0' + item.subject;

@@ -178,6 +178,8 @@ test('explicit session grant admits only its own signed chat and matches the cur
         yield event('user/message', { source: { kind: 'user', rpcId, principal: peer.principal } });
         if (sharedTurn) yield event('user/message', { source: { kind: 'user', rpcId: randomUUID() } });
         yield reply(8, 'unrelated');
+        yield event('tool/call',{turn:9,step:1,callId:'c',name:'dy_search',arguments:{query:'private-fixture'}});
+        yield event('tool/result',{turn:9,step:1,message:{role:'tool',source:{kind:'tool',callId:'c'},content:[]},meta:{cetviaReceipt:{count:3}}});
         yield reply(9, 'pong');
         yield event('turn/end', { turn: 9, reason: { kind: 'completed' } });
       }
@@ -232,10 +234,13 @@ test('explicit session grant admits only its own signed chat and matches the cur
   assert.equal((await client.sessions.prompt(request)).result.value.requestId, requestId);
   const events = client.events.mux({});
   const received = [];
-  for (let i = 0; i < 3; i++) received.push((await events.next()).value.payload.event);
+  for (let i = 0; i < 4; i++) received.push((await events.next()).value.payload.event);
   await events.return();
-  assert.deepEqual(received.map(event => event.type), ['turn/start', 'assistant/message', 'turn/end']);
-  assert.deepEqual(received[1].data, { turn: 9, message: { content: [{ type: 'text', text: 'pong' }] } });
+  assert.deepEqual(received.map(event => event.type), ['turn/start','user/message','assistant/message','turn/end']);
+  assert.deepEqual(received[1].data,{turn:9,source:{kind:'user',rpcId:requestId}});
+  assert.deepEqual(received[2].data, {turn:9,message:{content:[{type:'text',text:'pong'}]},
+    cetviaPairedReceipts:[{name:'dy_search',status:'done',count:3}],cetviaPanelDeliveries:[]});
+  assert.ok(!JSON.stringify(received).includes('private-fixture'));
   assert.equal((await client.sessions.prompt(request)).result.value.accepted, true);
   await assert.rejects(client.sessions.prompt({ ...request, content: [{ type: 'text', text: 'different' }] }), /REQUEST_ID_CONFLICT/);
   assert.equal(promptCount, 3);

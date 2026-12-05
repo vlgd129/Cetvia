@@ -11,6 +11,7 @@ const { spawn } = require('node:child_process')
 const { pathToFileURL } = require('node:url')
 const { createCetviaLauncher } = require('./cetvia-launcher.cjs')
 const { createCetviaChatWindow } = require('./cetvia-chat-window.cjs')
+const { excerpt, searchShortcut, findHistory } = require('./cetvia-search.cjs')
 const { createOwnDirectory, prepareDesktopPaths, readConfiguredBridgeOrigin } = require('./cetvia-local-paths.cjs')
 const { createCetviaTray } = require('./cetvia-tray.cjs')
 const { createCetviaConsoleAccess } = require('./cetvia-console-access.cjs')
@@ -24,6 +25,7 @@ const { createExternalSender, readExternalAccess, readExternalImage } = require(
 const { createExternalController } = require('./cetvia-external-controller.cjs')
 const { createCetviaStarmapManager } = require('./cetvia-starmap-manager.cjs')
 const { createCetviaWorkspace } = require('./cetvia-workspace.cjs')
+const { createPartnerBackup, decode: previewPartnerBackup, bytes: readPartnerBackup, atomic: writePartnerBackup } = require('./cetvia-partner-backup.cjs')
 const { createStartupServices } = require('./cetvia-startup-services.cjs')
 const { createCetviaOnboarding } = require('./cetvia-onboarding.cjs')
 const { createDistributionSetup } = require('./cetvia-distribution-setup.cjs')
@@ -35,6 +37,7 @@ const { createCetviaSplash } = require('./cetvia-splash.cjs')
 const { createCetviaProfile, firstRole } = require('./cetvia-profile.cjs')
 const { createWallpaperStore } = require('./cetvia-wallpaper.cjs')
 const { createWallpaperSceneHost } = require('./cetvia-wallpaper-scene.cjs')
+const { createFullscreenQuiet } = require('./cetvia-fullscreen-quiet.cjs')
 const { serveWallpaper, wallpaperScheme } = require('./cetvia-wallpaper-protocol.cjs')
 
 protocol.registerSchemesAsPrivileged([{
@@ -59,7 +62,9 @@ const probeId = desktopProbeId('cetvia-desktop-probe')
 const probeQuitId = desktopProbeId('cetvia-desktop-probe-quit')
 const desktopPaths = prepareDesktopPaths({ app, sourceRoot: path.join(__dirname, '..') })
 const wallpapers = createWallpaperStore(path.join(desktopPaths.local, 'desktop', 'wallpapers'))
+const desktopHelper = path.join(app.isPackaged ? process.resourcesPath : path.join(__dirname, '..'), 'tools', 'windows-desktop.exe')
 const wallpaperSceneHost = createWallpaperSceneHost({
+  desktopHelper,
   position() {
     const corners = screen.getAllDisplays().map(({ bounds }) =>
       screen.dipToScreenPoint({ x: bounds.x + bounds.width - 1, y: bounds.y + bounds.height - 1 }))
@@ -82,8 +87,32 @@ if (!primaryInstance || probeQuitId) {
 }
 const readSignature = createCetviaSignatureReader({ version: app.getVersion(), packaged: app.isPackaged })
 const packageRoot = app.isPackaged ? path.dirname(process.execPath) : path.join(__dirname, '..')
+const quietMarker = path.join(desktopPaths.temp, 'fullscreen-quiet.active')
+const fullscreenQuiet = createFullscreenQuiet({
+  helper: desktopHelper, marker: quietMarker,
+  changed(status) {
+    if (status.active) {
+      if (danmakuWindow && !danmakuWindow.isDestroyed()) danmakuWindow.hide()
+      void stopWallpaperScene().catch(() => {})
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('cetvia:fullscreenQuietChanged', status)
+  },
+})
 const { resolveCetviaMemoryPath } = require(path.join(packageRoot, 'cetviabridge', 'memory-path.cjs'))
 const memoryDatabase = resolveCetviaMemoryPath({ local: desktopPaths.local, userData: desktopPaths.userData })
+const toolsData = probeId || isDev ? path.join(desktopPaths.local, 'modules-profile') : path.join(app.getPath('appData'), 'Cetvia')
+const partnerBackup = createPartnerBackup({ local:desktopPaths.local, memoryFile:memoryDatabase, settingsPath:path.join(toolsData,'settings.json') })
+let restoreNotice = ''
+try {
+  if (partnerBackup.restoreQueued()) restoreNotice = '已恢复伙伴备份。'
+} catch (error) {
+  restoreNotice = error.userMessage || '恢复暂未完成，请检查磁盘空间、文件权限，然后重新启动 Cetvia。'
+  if (partnerBackup.needsRecovery()) {
+    dialog.showErrorBox('Cetvia 伙伴恢复', restoreNotice)
+    app.exit(1)
+    return
+  }
+}
 const profileService = createCetviaProfile({ local: desktopPaths.local, nativeImage,
   async selectAvatar() {
     if (!mainWindow || consoleRoute() !== '/personalization') return null
@@ -92,10 +121,10 @@ const profileService = createCetviaProfile({ local: desktopPaths.local, nativeIm
     return !result.canceled && consoleRoute() === '/personalization' ? result.filePaths[0] : null
   } })
 const onboarding = createCetviaOnboarding({ local: desktopPaths.local })
-const toolsData = probeId || isDev ? path.join(desktopPaths.local, 'modules-profile') : path.join(app.getPath('appData'), 'Cetvia')
 const nodeExecutable = app.isPackaged ? path.join(packageRoot, 'runtime', 'node.exe') :
   process.env.CETVIA_NODE_EXECUTABLE || process.env.npm_node_execpath || path.join(packageRoot, 'runtime', 'node.exe')
 const moduleClient = createModuleClient({
+  quietMarker,
   toolsDir: path.join(app.isPackaged ? process.resourcesPath : packageRoot, 'tools'),
   dataDir: toolsData, nodePath: nodeExecutable, port: probeId ? 0 : 3342,
   openPath: directory => shell.openPath(directory),
@@ -131,10 +160,24 @@ async function checkSetupGateway() {
   try { return await moduleClient.start() }
   catch (error) { return { ok: false, message: error.message } }
 }
+let trialService
+async function chatTrials() {
+  if (trialService) return trialService
+  const base = path.join(packageRoot, 'cetviabridge', 'abilities')
+  const [{ createChatTrials }, { createCetviaAbilityClient }] = await Promise.all([
+    import(pathToFileURL(path.join(base, 'chat-trial.mjs')).href),
+    import(pathToFileURL(path.join(base, 'extension-tools.mjs')).href),
+  ])
+  trialService ??= createChatTrials({ local: desktopPaths.local, databasePath: memoryDatabase,
+    extensions: () => createCetviaAbilityClient({ base: moduleClient.settings().origin,
+      credentialsFile: path.join(toolsData, 'state', 'gateway-credentials.json') }) })
+  return trialService
+}
 const distribution = createDistributionSetup({
   directory: toolsData, safeStorage, getLegacy: onboarding.status, getMemory: () => localMemory,
-  getGateway: () => checkSetupGateway(),
+  getGateway: () => checkSetupGateway(), getTrials: chatTrials,
 })
+const modelHistory = require('./cetvia-model-history.cjs').createModelHistory(desktopPaths.local, () => distribution.historyScope())
 const starmapManager = createCetviaStarmapManager({ packageRoot, local: desktopPaths.local,
   databasePath: memoryDatabase, nodeExecutable,
   ...(probeId ? { port: 0 } : {}) })
@@ -314,6 +357,7 @@ function serializeWallpaperScene(operation) {
 async function locateWallpaperSceneWindow(windowName) {
   const deadline = Date.now() + 15000
   while (Date.now() < deadline) {
+    if (fullscreenQuiet.status().active) throw new Error('其他应用正在全屏，场景已暂停。')
     const sources = await desktopCapturer.getSources({
       types: ['window'],
       thumbnailSize: { width: 0, height: 0 },
@@ -345,6 +389,7 @@ ipcMain.handle('cetvia:wallpaperSceneStart', async (event, id) => {
   }
   return serializeWallpaperScene(async () => {
     const projectPath = await wallpapers.sceneProject(id)
+    if (fullscreenQuiet.status().active) throw new Error('其他应用正在全屏，场景已暂停。')
     if (!projectPath) throw new Error('当前壁纸已更改，请重新选择场景。')
     if (wallpaperSceneRun?.id === id && wallpaperSceneHost.windowName) {
       wallpaperSceneRun.captureDeadline = Date.now() + 8000
@@ -354,6 +399,13 @@ ipcMain.handle('cetvia:wallpaperSceneStart', async (event, id) => {
     const opened = await wallpaperSceneHost.open(projectPath)
     try {
       const sourceId = await locateWallpaperSceneWindow(opened.windowName)
+      // Chromium may omit tool windows from discovery. Retain the original source ID.
+      try {
+        await wallpaperSceneHost.background(opened.windowName, sourceId)
+      } catch {
+        // Higher-integrity engine processes may refuse the style change.
+        console.warn('[Cetvia] 无法隐藏壁纸的任务栏按钮，继续播放原生场景。')
+      }
       const current = await wallpapers.current()
       if (current?.id !== id || current.kind !== 'scene') {
         throw new Error('当前壁纸已更改，请重试。')
@@ -377,6 +429,11 @@ ipcMain.handle('cetvia:wallpaperSceneStop', (event, id) => {
   return stopWallpaperScene(id)
 })
 ipcMain.handle('cetvia:wallpaperCurrent', event => isWallpaperOwner(event) ? wallpapers.current() : null)
+ipcMain.on('cetvia:fullscreenQuiet', (event, enabled) => {
+  if (!isWallpaperOwner(event) || typeof enabled !== 'boolean') return
+  fullscreenQuiet.setEnabled(enabled)
+  event.sender.send('cetvia:fullscreenQuietChanged', fullscreenQuiet.status())
+})
 ipcMain.handle('cetvia:wallpaperProperties', (event, id) => {
   if (!isWallpaperOwner(event)) throw new Error('请从 Cetvia 外观设置中读取壁纸参数。')
   return wallpapers.properties(id)
@@ -529,12 +586,94 @@ profileService.onChanged(snapshot => {
     void danmakuWindow.webContents.executeJavaScript('document.title=' + JSON.stringify(snapshot.displayName + ' · 弹幕')).catch(() => {})
   }
 })
+let backupPreview = null
+let backupBusy = false
+ipcMain.handle('cetvia:partnerBackup', async (event, action, input) => {
+  const ownsPage = () => ownsConsoleFrame(event) && consoleRoute(event.sender) === '/maint'
+  if (!ownsPage()) return {ok:false, error:'请从 Cetvia 的维护页操作。'}
+  if (backupBusy) return {ok:false, error:'正在处理伙伴备份，请稍候。'}
+  backupBusy = true
+  try {
+    switch (action) {
+      case 'status':
+        return {ok:true, ...partnerBackup.status(), message:restoreNotice}
+      case 'scope':
+        await localMemory
+        return {ok:true, scope:await partnerBackup.scope()}
+      case 'openCopies': {
+        const directory = partnerBackup.copiesDirectory()
+        if (!directory || await shell.openPath(directory)) return {ok:false,error:'无法打开已恢复的人格卡副本目录。'}
+        return {ok:true}
+      }
+      case 'export': {
+        const selected = await dialog.showSaveDialog(mainWindow, {title:'导出伙伴备份',
+          defaultPath:'Cetvia-伙伴备份-' + new Date().toISOString().slice(0,10) + '.cetbackup', filters:[{name:'Cetvia 伙伴备份',extensions:['cetbackup']}]})
+        if (selected.canceled || !ownsPage()) return {ok:true, canceled:true}
+        if (!selected.filePath || path.extname(selected.filePath).toLowerCase() !== '.cetbackup' ||
+            !path.relative(desktopPaths.local,selected.filePath).startsWith('..' + path.sep) &&
+            !path.isAbsolute(path.relative(desktopPaths.local,selected.filePath))) {
+          return {ok:false,error:'请选择 local 以外的位置，并使用 .cetbackup 扩展名。'}
+        }
+        await localMemory
+        if (!ownsPage()) return {ok:true,canceled:true}
+        const {buffer, summary} = await partnerBackup.exportWithSelection(input?.appearance ?? input,input?.bridge)
+        if (!ownsPage()) return {ok:true,canceled:true}
+        writePartnerBackup(selected.filePath,buffer)
+        return {ok:true, summary}
+      }
+      case 'preview': {
+        backupPreview = null
+        const selected = await dialog.showOpenDialog(mainWindow, {title:'选择伙伴备份',properties:['openFile'],
+          filters:[{name:'Cetvia 伙伴备份',extensions:['cetbackup']}]})
+        if (selected.canceled || !ownsPage()) return {ok:true,canceled:true}
+        const buffer = readPartnerBackup(selected.filePaths[0])
+        const {summary} = previewPartnerBackup(buffer)
+        const ticket = require('node:crypto').randomUUID()
+        backupPreview = {buffer,ticket,sender:event.sender}
+        return {ok:true,summary,ticket}
+      }
+      case 'discard':
+        backupPreview = null
+        return {ok:true}
+      case 'restore':
+        if (!backupPreview || backupPreview.sender !== event.sender || backupPreview.ticket !== input) return {ok:false,error:'请重新选择备份并查看预览。'}
+        partnerBackup.stage(backupPreview.buffer)
+        backupPreview = null
+        restoreNotice = ''
+        return {ok:true,pending:true}
+      case 'cancel':
+        partnerBackup.cancel()
+        restoreNotice = ''
+        return {ok:true,pending:false}
+      case 'restart':
+        if (!partnerBackup.status().pending) return {ok:false,error:'没有待恢复的备份。'}
+        app.relaunch()
+        app.quit()
+        return {ok:true,pending:true}
+      default: return {ok:false,error:'未知的备份操作。'}
+    }
+  } catch (error) { return {ok:false,error:error.userMessage || '备份操作失败，请检查文件格式、磁盘空间和读写权限。'} }
+  finally { backupBusy = false }
+})
+ipcMain.handle('cetvia:restoredAppearance', (event, ack) => ownsConsoleFrame(event) ? partnerBackup.restoredAppearance(ack) : null)
 
 function ownsSeeFrame(event) {
   return ownsConsoleFrame(event) && consoleRoute(event.sender) === '/see'
 }
 
+function searchAvailable() {
+  const route = consoleRoute()
+  return Boolean(route && !['/', '/login', '/setup'].includes(route))
+}
+function openSearchOnKey(event, input) {
+  if (!searchAvailable() || !searchShortcut(input)) return
+  event.preventDefault()
+  mainWindow.webContents.focus()
+  mainWindow.webContents.send('cetvia:searchShortcut')
+}
+
 const chatView = createCetviaChatWindow({
+  onKeyInput: openSearchOnKey,
   WebContentsView, session, windowForChat: () => mainWindow, inChatRoute: () => consoleRoute() === '/chat',
   onStatus: status => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('cetvia:chatStatusChanged', status)
@@ -590,7 +729,12 @@ ipcMain.handle('cetvia:onboardingStatus', event => {
 })
 for (const [name, route, operation] of [
   ['distributionStep', '/setup', distribution.advance], ['distributionSave', '/setup', distribution.save],
-  ['distributionChat', '/chat', distribution.chat],
+  ['modelHistory', '/chat', modelHistory.open],
+  ['distributionChat', '/chat', input => modelHistory.chat(input, distribution.chat)],
+  ['distributionSearchAction', '/chat', async input => {
+    try { return await modelHistory.recover(input, async request => ({ ok: true, ...await (await chatTrials()).recover(request) })) }
+    catch (error) { return { ok: false, error: String(error.message || '搜索恢复失败。').slice(0, 350) } }
+  }],
 ]) {
   ipcMain.handle('cetvia:' + name, async (event, input) => {
     if (!ownsConsoleFrame(event) || consoleRoute(event.sender) !== route) return { ok: false, error: '请在对应页面操作。' }
@@ -670,6 +814,13 @@ ipcMain.handle('cetvia:channelConnection', (event, action) => {
   return channel.execute(action)
 })
 
+ipcMain.handle('cetvia:openDsh', event => {
+  if (quitPending || quitAllowed || !ownsConsoleFrame(event) || consoleRoute(event.sender) !== '/maint') {
+    return { ok: false, message: '请从 Cetvia 主窗口的维护页打开 DSH。' }
+  }
+  return channel.openDesktop()
+})
+
 const bridgeMaintenanceActions = new Map([
   ['health', { route: '/api/panel/health/run', timeout: 130_000 }],
   ['backup', { route: '/api/panel/backup', timeout: 20_000 }],
@@ -715,6 +866,11 @@ ipcMain.handle('cetvia:openChat', event => {
   return cetvia.openChat()
 })
 
+ipcMain.handle('cetvia:addChatDraft', (event, text, append) => {
+  if (!ownsConsoleFrame(event) || consoleRoute(event.sender) !== '/chat') return 'busy'
+  return chatView.addDraft(text, append === true)
+})
+
 ipcMain.on('cetvia:chatBounds', (event, bounds) => {
   if (ownsConsoleFrame(event) && consoleRoute(event.sender) === '/chat') chatView.updateBounds(bounds)
 })
@@ -725,7 +881,132 @@ ipcMain.on('cetvia:chatGlass', (event, value) => {
   if (event.sender === mainWindow?.webContents && ownsConsoleFrame(event)) chatView.setGlass(value)
 })
 ipcMain.on('cetvia:desktopChatStatus', (event, value) => chatView.acceptStatus(event, value))
+ipcMain.on('cetvia:desktopChatStar', (event, id) => {
+  if (chatView.ownsDesktopChat(event) && typeof id === 'string' && id && id.length <= 512) {
+    mainWindow.webContents.send('cetvia:chatStarRequested', id)
+  }
+})
+let chatStarDraft
+let chatStarGeneration = 0
+const { partnerStarSession, requestPartnerStar } = require('./cetvia-bridge-chat-stars.cjs')
+const starChatLocal = () => chatView.getRoot() ? path.join(chatView.getRoot(), 'local') : desktopPaths.local
+ipcMain.handle('cetvia:bridgeChatStarOrigin', async (event, id, access) => {
+  const inChart = () => ownsConsoleFrame(event) && ['/starmap', '/starmap/galaxy', '/starmap/star'].includes(consoleRoute(event.sender))
+  if (!inChart() || typeof id !== 'string' || !/^[1-9]\d{0,15}$/.test(id)) return null
+  try {
+    const session = await partnerStarSession(desktopPaths.local, access)
+    const result = await requestPartnerStar(session, { action: 'origin', id })
+    return inChart() ? result : null
+  } catch { return null }
+})
+ipcMain.handle('cetvia:chatStar', async (event, action, input) => {
+  const active = () => ownsConsoleFrame(event) && consoleRoute(event.sender) === '/chat'
+  if (!active()) return { error: '请从聊天页选择一条消息。' }
+  let target
+  try {
+    if (action === 'prepare') {
+      const generation = ++chatStarGeneration
+      chatStarDraft = undefined
+      let candidate
+      if (input?.source === 'desktop' && typeof input.id === 'string' && input.id.length <= 512) {
+        candidate = await chatView.starCandidate(input.id)
+      } else if (input?.source === 'model' && distribution.state().providerChat) {
+        candidate = require('./cetvia-chat-stars.cjs').modelCandidate(input)
+      } else return { error: '这条消息来自另一个聊天模式。' }
+      if (!active() || generation !== chatStarGeneration) return { error: '聊天选择已变化。' }
+      target = candidate.chatMode === 'existing-bridge' ? 'bridge' : 'local'
+      let saved = null, signature, disabled = false
+      if (target === 'bridge') {
+        const session = await partnerStarSession(starChatLocal(), input.access)
+        signature = session.signature
+        saved = await requestPartnerStar(session, { action, key: candidate.key })
+      } else {
+        const memory = await localMemory
+        if (!memory) return { target, error: '本机记忆库暂时不可用。' }
+        try { saved = memory.chatStarState(candidate.key) }
+        catch (error) {
+          if (error.code !== 'CETVIA_MEMORY_DISABLED') throw error
+          disabled = true
+        }
+      }
+      if (!active() || generation !== chatStarGeneration) return { error: '聊天选择已变化。' }
+      chatStarDraft = { ...candidate, target, signature }
+      return { target, token: candidate.token, selected: candidate.selected, question: candidate.question, saved, disabled }
+    }
+    const draft = chatStarDraft
+    if (!active() || !draft || draft.token !== input?.token) return { error: '请重新选择消息。' }
+    if (action === 'close') { chatStarDraft = undefined; return {} }
+    if (!['save', 'undo'].includes(action)) return { error: '无法识别星辰操作。' }
+    target = draft.target
+    const messages = input.includeQuestion === true && draft.question ? [draft.question, draft.selected] : [draft.selected]
+    if (target === 'bridge') {
+      const session = await partnerStarSession(starChatLocal(), input.access)
+      if (draft !== chatStarDraft || !active() || session.signature !== draft.signature) return { target, error: '桥接或聊天选择已变化，请重新打开这条消息。' }
+      const request = action === 'save' ? { action, key: draft.key, title: input.title, messages }
+        : { action, key: draft.key, stamp: input.stamp, revision: input.revision }
+      return { target, saved: await requestPartnerStar(session, request) }
+    }
+    const memory = await localMemory
+    if (!memory || draft !== chatStarDraft || !active()) return { target, error: '请重新打开这条消息。' }
+    if (action === 'save') return { target, saved: memory.saveChatStar({ key: draft.key, title: input.title, messages, enableMemory: input.enableMemory === true }) }
+    memory.undoChatStar(draft.key, input.stamp, input.revision)
+    return { target, saved: null }
+  } catch (error) {
+    const errors = {
+      CETVIA_MEMORY_DISABLED: '本机记忆已关闭。你可以启用并保存这条消息。',
+      CETVIA_STAR_CONFLICT: '星辰已被修改或移除，请重新打开查看。',
+      CETVIA_MEMORY_INPUT_INVALID: '请检查星辰标题和原文长度。',
+      CETVIA_STAR_TOO_LONG: '原文过长，可以取消附带上一问后再试。',
+      CETVIA_STAR_BRIDGE_CHANGED: '当前聊天和伙伴星图的桥接配置不一致，请重新连接后再试。',
+      CETVIA_STAR_BRIDGE_AUTH: '请在 Cetvia 登录当前聊天使用的本机桥接，再打开这条消息。',
+      CETVIA_STAR_BRIDGE_UPDATE: '当前桥接版本还不能从聊天保存星辰，请更新并重启桥接。',
+      CETVIA_STAR_BRIDGE_UNREACHABLE: '暂时无法连接伙伴星图，请检查桥接连接后重新打开。',
+      CETVIA_STAR_UNAVAILABLE: '伙伴星图暂时无法读写，请检查桥接星图状态。',
+      CETVIA_STAR_WRITE_PAUSED: '伙伴当前处于自由时段，星图暂停写入。可以在自由时段结束后再保存。',
+    }
+    return { target, error: errors[error.code] || '无法读取或保存这条消息，请重新打开。', disabled: target === 'local' && error.code === 'CETVIA_MEMORY_DISABLED' }
+  }
+})
 ipcMain.handle('cetvia:chatStatus', event => ownsConsoleFrame(event) ? chatView.getStatus() : null)
+ipcMain.handle('cetvia:chatContext', async (event, selection) => {
+  const active = () => ownsConsoleFrame(event) && consoleRoute(event.sender) === '/chat'
+  if (!active()) return null
+  const root = chatView.getRoot()
+  const local = root ? path.join(root, 'local') : desktopPaths.local
+  const { readJson, readFileBounded } = require('./cetvia-external-send.cjs')
+  const { readChatContext } = require('./cetvia-chat-context.cjs')
+  const { jsonBody } = require('./cetvia-qq-status.cjs')
+  async function panel(cfg, endpoint) {
+    const bridge = await readJson(cfg.bridgeConfig, 1024 * 1024)
+    const token = bridge.consoleToken || (await readFileBounded(path.join(path.dirname(cfg.bridgeConfig), 'state', 'console-token'), 512))?.toString('utf8').trim()
+    const headers = bridgeRequestHeaders({ origin: cfg.origin.replace(/\/$/, ''), token })
+    if (!active()) throw Error()
+    const res = await fetch(new URL(endpoint, cfg.origin), { headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(3500) })
+    if (!res.ok) { await res.body?.cancel(); throw Error() }
+    return jsonBody(res, 256 * 1024)
+  }
+  try {
+    const value = await readChatContext({ local, provider: distribution.state(),
+      readSettings: async directory => {
+        const { readSettings } = await import(pathToFileURL(path.join(root || packageRoot, 'app-core/integrated/settings.mjs')).href)
+        return readSettings(directory)
+      },
+      bridgeContext: cfg => panel(cfg, '/api/panel/context'),
+      registry: async cfg => {
+        if (cfg) return panel(cfg, '/api/panel/modules')
+        const { createLocalAbilities } = await import(pathToFileURL(path.join(packageRoot, 'cetviabridge/abilities/local-abilities.mjs')).href)
+        return createLocalAbilities(local).panel('abilityRegistry', {})
+      },
+      extensions: async () => {
+        const { createCetviaAbilityClient } = await import(pathToFileURL(path.join(packageRoot, 'cetviabridge/abilities/extension-tools.mjs')).href)
+        return createCetviaAbilityClient({ base: moduleClient.settings().origin,
+          credentialsFile: path.join(toolsData, 'state', 'gateway-credentials.json') }).list()
+      },
+      trial: async ref => (await chatTrials()).select(ref),
+    }, selection)
+    return active() ? value : null
+  } catch { return null }
+})
 ipcMain.handle('cetvia:bridgeOrigin', event => ownsConsoleFrame(event) && consoleRoute(event.sender) === '/login'
   ? readConfiguredBridgeOrigin(desktopPaths.local).then(origin => origin ?? desktopPaths.bridgeOrigin ?? '')
   : '')
@@ -841,12 +1122,69 @@ function ownsLocalMemoryFrame(event) {
   return ownsConsoleFrame(event) && ['/local-memory', '/starmap', '/starmap/star', '/starmap/galaxy'].includes(consoleRoute(event.sender))
 }
 
+// A cold search can read the same authorized bridge history as the chat page,
+// without bringing a window forward or starting DSH to service a keystroke.
+let pendingSearchState
+async function coldChatState() {
+  const root = chatView.getRoot() || packageRoot
+  const local = chatView.getRoot() ? path.join(root, 'local') : desktopPaths.local
+  const loadIntegrated = name => import(pathToFileURL(path.join(root, 'app-core', 'integrated', name + '.mjs')).href)
+  const settings = await (await loadIntegrated('settings')).readSettings(local)
+  if (settings.mode !== 'existing-bridge' || chatView.getRoot()) return chatView.readSearchState(root)
+  const client = (await loadIntegrated('existing-bridge')).createExistingBridgeDialogue(settings.existingBridge)
+  try {
+    const state = await client.state()
+    if (!state?.messages?.length && state.error) throw Error('聊天暂时不可用。')
+    return { ...state, ok: true, chatMode: settings.mode }
+  } finally { await client.close() }
+}
+async function searchCurrentChat(query) {
+  if (distribution.state().providerChat) return []
+  if (consoleRoute() === '/chat' && chatView.getRoot()) return chatView.findMessages(query)
+  pendingSearchState ??= coldChatState().finally(() => { pendingSearchState = undefined })
+  try { return findHistory(await pendingSearchState, query) } catch { return null }
+}
+ipcMain.handle('cetvia:searchContent', async (event, text, includeChat) => {
+  const allowed = () => ownsConsoleFrame(event) && searchAvailable()
+  const query = typeof text === 'string' && text.trim().replace(/\s+/gu, ' ')
+  if (!allowed() || !query || query.length > 128) return null
+  const [chats, stars] = await Promise.all([
+    includeChat === true ? searchCurrentChat(query).catch(() => null) : [],
+    localMemory.then(memory => memory?.list({ query, limit: 8 }).items.map(item => ({
+      key: item.level + ':' + item.id, title: item.title || '本机记忆',
+      detail: excerpt(item.content, query.toLowerCase()),
+    })) ?? []).catch(() => null),
+  ])
+  return allowed() ? { chats, stars } : null
+})
+ipcMain.handle('cetvia:focusChatResult', (event, key) => {
+  if (!ownsConsoleFrame(event) || consoleRoute(event.sender) !== '/chat' || typeof key !== 'string') return false
+  if (/^history-[a-f\d]{64}$/.test(key)) return chatView.focusHistoryMessage(key)
+  return /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(key) && chatView.focusMessage(key)
+})
+
 ipcMain.handle('cetvia:memoryList', async event => {
   if (!ownsLocalMemoryFrame(event)) return null
   try {
     const memory = await localMemory
     return memory ? { ...memory.status(), items: memory.list({ limit: 100 }).items } : null
   } catch { return null }
+})
+function starMemoryReference(event, key) {
+  if (!ownsConsoleFrame(event) || !['/starmap', '/starmap/star', '/starmap/galaxy'].includes(consoleRoute(event.sender))) return null
+  const match = typeof key === 'string' && /^(soul|user|project|fact|lesson|topic|rules):([A-Za-z0-9_-]{1,64})$/.exec(key)
+  return match ? { level: match[1], id: match[2] } : null
+}
+ipcMain.handle('cetvia:starMemoryRead', async (event, key, origin) => {
+  const entry = starMemoryReference(event, key)
+  if (!entry) return null
+  try { return (await localMemory)?.read(entry, { withOrigin: origin === true }) ?? null } catch { return null }
+})
+ipcMain.handle('cetvia:starMemoryCorrect', async (event, input) => {
+  const entry = starMemoryReference(event, input?.key)
+  if (!entry || !Number.isSafeInteger(input.updatedAt) || typeof input.title !== 'string' || typeof input.content !== 'string') return false
+  try { return Boolean((await localMemory)?.update({ ...entry, title: input.title, content: input.content }, input.updatedAt)) }
+  catch { return false }
 })
 ipcMain.handle('cetvia:memoryEnabled', async (event, enabled) => {
   if (!ownsConsoleFrame(event) || consoleRoute(event.sender) !== '/local-memory' || typeof enabled !== 'boolean') return null
@@ -899,6 +1237,7 @@ function createWindow() {
     })
   }
 
+  mainWindow.webContents.on('before-input-event', openSearchOnKey)
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) shell.openExternal(url)
     return { action: 'deny' }
@@ -1176,9 +1515,10 @@ function createDanmaku() {
 }
 
 function pushDanmaku(text) {
-  if (!danmakuOn || !text) return
+  if (!danmakuOn || fullscreenQuiet.status().active || !text) return
   const w = createDanmaku()
   const send = () => {
+    if (!danmakuOn || fullscreenQuiet.status().active || w.isDestroyed()) return
     w.webContents.executeJavaScript(`window.__danmaku && window.__danmaku.push(${JSON.stringify(String(text))})`).catch(() => {})
     if (!w.isVisible()) w.showInactive()
   }
@@ -1189,7 +1529,7 @@ function pushDanmaku(text) {
 ipcMain.handle('see:setDanmaku', (event, on) => {
   if (!ownsSeeFrame(event)) return
   danmakuOn = Boolean(on)
-  if (danmakuOn) {
+  if (danmakuOn && !fullscreenQuiet.status().active) {
     const w = createDanmaku()
     if (!w.isVisible()) w.showInactive()
   } else if (danmakuWindow) {
@@ -1559,6 +1899,7 @@ app.on('before-quit', event => {
       return
     }
     quitAllowed = true
+    fullscreenQuiet.setEnabled(false)
     try { (await localMemory)?.close() } catch { /* already closed */ }
     captureActive = false
     setCaptureMark(false)

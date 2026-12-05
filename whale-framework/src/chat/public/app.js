@@ -14,7 +14,7 @@ const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric' });
 const numberFormat = new Intl.NumberFormat('zh-CN');
 
-let personaName = '小鲸';
+let personaName = '伙伴';
 let model = null;
 let history = [];
 let memoryCount = null;
@@ -151,7 +151,7 @@ function getMessages(result) {
 
 function applyState(data, follow) {
   const nextHistory = getMessages(data);
-  personaName = data.personaName || '小鲸';
+  personaName = data.personaName || '伙伴';
   model = data.model || { ready: false };
   memoryCount = Number.isSafeInteger(data.memoryCount) ? data.memoryCount : null;
   snapshotDate = typeof data.snapshotDate === 'string' ? data.snapshotDate : '';

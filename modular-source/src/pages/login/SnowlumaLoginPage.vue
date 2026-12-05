@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onDeactivated, reactive, ref, watch } from 'vue'
 import { usePanelActivation } from '@/api/panelReads'
+import { useDocumentVisible } from '@/api/panelPolling'
 import { panelSnowluma, panelSnowlumaAction } from '@/api/endpoints'
 import { showToast } from '@/components/toast'
 import AppCard from '@/components/AppCard.vue'
@@ -38,7 +39,6 @@ const error = ref('')
 const busy = ref('')
 
 const REFRESH_MS = 60_000
-let timer: ReturnType<typeof setInterval> | undefined
 let actionTimer: number | undefined
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -62,24 +62,22 @@ async function load() {
   }
 }
 
-const activation = usePanelActivation(load)
-function startPolling() {
-  if (timer !== undefined) return
-  timer = setInterval(() => {
-    // 有动作在跑时跳过这一轮，免得刚启动就显示「没在跑」
+const visible = useDocumentVisible()
+const activation = usePanelActivation(load, { canRefresh: () => visible.value && !busy.value })
+watch([activation.active, visible], ([active, shown], _, cleanup) => {
+  if (!active || !shown) return
+  void activation.refresh()
+  const timer = setInterval(() => {
     if (!busy.value) void activation.refresh()
   }, REFRESH_MS)
-}
-function stopPolling() {
-  if (timer) clearInterval(timer)
-  timer = undefined
+  cleanup(() => clearInterval(timer))
+})
+function clearActionTimer() {
   if (actionTimer !== undefined) window.clearTimeout(actionTimer)
   actionTimer = undefined
 }
-onMounted(startPolling)
-onActivated(startPolling)
-onDeactivated(stopPolling)
-onBeforeUnmount(stopPolling)
+onDeactivated(clearActionTimer)
+onBeforeUnmount(clearActionTimer)
 
 // —— 状态卡派生值（文案照旧版 showLoginView）——
 const gatewayText = computed(() => {
@@ -122,9 +120,10 @@ async function act(action: 'start' | 'restart' | 'stop') {
     )
     // 与旧版一致：6 秒后再读一次（只读 GET，安全）
     activation.invalidate()
+    clearActionTimer()
     actionTimer = window.setTimeout(() => {
       actionTimer = undefined
-      if (activation.active.value) void activation.refresh(true)
+      if (activation.active.value && visible.value) void activation.refresh(true)
     }, 6000)
   } catch (e) {
     showToast('操作失败：' + msg(e), 'error')
@@ -174,7 +173,7 @@ async function act(action: 'start' | 'restart' | 'stop') {
 
       <div class="acts">
         <span class="refresh-note">本页显示时每 60 秒刷新网关状态，切回时优先保留上次结果。</span>
-        <button class="btn" type="button" :disabled="loading || !!busy" @click="load">刷新状态</button>
+        <button class="btn" type="button" :disabled="loading || !!busy" @click="activation.refresh(true)">刷新状态</button>
         <router-link class="btn" to="/status">返回状态页</router-link>
       </div>
     </template>

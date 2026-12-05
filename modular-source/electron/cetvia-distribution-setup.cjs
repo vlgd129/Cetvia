@@ -1,6 +1,6 @@
 const fs = require('node:fs')
 const path = require('node:path')
-const { randomUUID } = require('node:crypto')
+const { randomUUID, createHash } = require('node:crypto')
 const { createOwnDirectory } = require('./cetvia-local-paths.cjs')
 
 const steps = ['model', 'check', 'memory', 'persona', 'chat']
@@ -48,7 +48,7 @@ function providerSettings(input) {
   return { baseUrl: endpoint.href.replace(/\/$/, ''), model, apiKey }
 }
 
-async function ask(provider, messages, fetchImpl = fetch) {
+async function ask(provider, messages, fetchImpl = fetch, tools) {
   const request = new URL(provider.baseUrl)
   if (!request.pathname.endsWith('/chat/completions')) {
     request.pathname = request.pathname.replace(/\/$/, '') + '/chat/completions'
@@ -58,7 +58,7 @@ async function ask(provider, messages, fetchImpl = fetch) {
     response = await fetchImpl(request, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),
       headers: { 'content-type': 'application/json', ...(provider.apiKey ? { authorization: 'Bearer ' + provider.apiKey } : {}) },
-      body: JSON.stringify({ model: provider.model, messages, stream: false }),
+      body: JSON.stringify({ model: provider.model, messages, stream: false, ...(tools ? { tools, tool_choice: 'auto' } : {}) }),
     })
     if (!response.ok) {
       void response.body?.cancel().catch(() => {})
@@ -80,7 +80,19 @@ async function ask(provider, messages, fetchImpl = fetch) {
       void reader.cancel().catch(() => {})
       reader.releaseLock()
     }
-    const reply = text(JSON.parse(Buffer.concat(chunks).toString('utf8'))?.choices?.[0]?.message?.content, 32_768)
+    const message = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.choices?.[0]?.message
+    if (tools && Array.isArray(message?.tool_calls) && message.tool_calls.length) {
+      if (message.tool_calls.length !== 1) throw fail('每次只能试用一个动作。')
+      const call = message.tool_calls[0]?.function
+      if (!tools.some(entry => entry.function.name === call?.name) || typeof call.arguments !== 'string' || call.arguments.length > 8192) {
+        throw fail('模型选择的动作不可用，请重新描述要试用的功能。')
+      }
+      let args
+      try { args = JSON.parse(call.arguments) } catch { throw fail('模型没有给出有效的动作参数。') }
+      if (!args || typeof args !== 'object' || Array.isArray(args)) throw fail('模型没有给出有效的动作参数。')
+      return { name: call.name, args }
+    }
+    const reply = text(message?.content, 32_768)
     if (!reply) throw fail('模型服务没有返回文字回复。')
     return reply
   } catch (error) {
@@ -88,7 +100,7 @@ async function ask(provider, messages, fetchImpl = fetch) {
   }
 }
 
-function createDistributionSetup({ directory, safeStorage, getLegacy, getMemory, getGateway, fetchImpl, canWrite = atomicWrite }) {
+function createDistributionSetup({ directory, safeStorage, getLegacy, getMemory, getGateway, getTrials, fetchImpl, canWrite = atomicWrite }) {
   const file = path.join(directory, 'settings.json')
   let busy = false
   const draftFile = path.join(directory, 'setup-draft.json')
@@ -145,6 +157,14 @@ function createDistributionSetup({ directory, safeStorage, getLegacy, getMemory,
     return [{ role: 'system', content: prompt }, ...history]
   }
 
+  function historyScope() {
+    const config = settings()
+    const provider = config.modelProvider
+    const legacy = getLegacy()
+    if (!config.onboarded || !provider || legacy.existingInstallation || legacy.completed) throw fail('当前会话未使用独立模型。')
+    return createHash('sha256').update(JSON.stringify([provider.baseUrl, provider.model, provider.encryptedKey, config.persona?.name || ''])).digest('hex')
+  }
+
   async function advance(input) {
     if (!state().distributionSetup) throw fail('此安装已完成配置。')
     if (busy) throw fail('上一项操作仍在进行。')
@@ -164,7 +184,12 @@ function createDistributionSetup({ directory, safeStorage, getLegacy, getMemory,
             }
             if (candidate.apiKey && !safeStorage.isEncryptionAvailable()) throw fail('系统无法加密 API Key。')
             await ask(candidate, [{ role: 'user', content: '请只回复：连接成功' }], fetchImpl)
-            progress.modelProvider = sealProvider(candidate)
+            // Rechecking the same credentials keeps the history associated with this account.
+            let reusable = false
+            if (previous?.encryptedKey && previous.baseUrl === candidate.baseUrl) {
+              try { reusable = openProvider(previous).apiKey === candidate.apiKey } catch { /* a new key can replace unreadable credentials */ }
+            }
+            progress.modelProvider = reusable ? { ...previous, model: candidate.model } : sealProvider(candidate)
             message = '模型连接成功。'
             break
           }
@@ -183,7 +208,7 @@ function createDistributionSetup({ directory, safeStorage, getLegacy, getMemory,
             const memory = await getMemory()
             if (!memory) throw fail('本机记忆库无法初始化。')
             const snapshot = memory.status()
-            message = snapshot.count ? '已保留现有本机记忆。' : '本机记忆库已就绪。'
+            message = snapshot.enabled ? '本机记忆已启用。' : '本机记忆库可用。首次收藏时，可以选择启用并保存。'
             break
           }
           case 'persona': {
@@ -231,6 +256,8 @@ function createDistributionSetup({ directory, safeStorage, getLegacy, getMemory,
     const current = settings()
     const provider = current.onboarded === true && current.modelProvider
     if (!provider) throw fail('请先完成模型设置。')
+    const ability = !Array.isArray(input) && input?.ability
+    if (ability) input = input.history
     if (!Array.isArray(input) || !input.length || input.length > 24 ||
         input.at(-1)?.role !== 'user' || input.some((item, i) =>
           item?.role !== (i % 2 ? 'assistant' : 'user') || typeof item.content !== 'string' ||
@@ -239,10 +266,23 @@ function createDistributionSetup({ directory, safeStorage, getLegacy, getMemory,
     }
     const verified = openProvider(provider)
     const history = input.map(({ role, content }) => ({ role, content }))
+    if (ability) {
+      if (!getTrials || !/^[a-z][a-z0-9_-]{0,47}$/.test(ability.id) || (ability.module !== undefined && typeof ability.module !== 'boolean')) throw fail('请选择有效的试用能力。')
+      try {
+        const trials = await getTrials()
+        const tools = await trials.select(ability)
+        const messages = modelMessages(current.persona, history)
+        messages[0].content += '\n用户在试用指定能力。需要运行时选择一个提供的工具；缺少参数时请询问用户。'
+        const chosen = await ask(verified, messages, fetchImpl, tools.map(({name, description, parameters}) =>
+          ({ type: 'function', function: { name, description, parameters } })))
+        if (typeof chosen === 'string') return { ok: true, message: chosen, awaitingTool: true }
+        return { ok: true, ...await trials.run(tools, chosen.name, chosen.args) }
+      } catch (error) { throw fail(text(error?.message, 350) || '能力试用失败，请检查功能页。') }
+    }
     return { ok: true, message: await ask(verified, modelMessages(current.persona, history), fetchImpl) }
   }
 
-  return { state, advance, save, chat }
+  return { state, advance, save, chat, historyScope }
 }
 
 module.exports = { createDistributionSetup, atomicWrite, safeRead }

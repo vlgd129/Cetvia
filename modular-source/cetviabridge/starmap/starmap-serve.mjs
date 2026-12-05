@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readCompanionName } from '../companion-profile.mjs';
 import { createStarmapReader, readStarmapMemory } from './starmap-memory.mjs';
 import { openBridgeStarmap } from './bridge-memory.mjs';
 import { starmapCatalogParams } from './bridge-catalog.mjs';
@@ -13,7 +14,6 @@ import { starmapGalaxyPageHtml } from './starmap-galaxy-page.js';
 import { starmapClusterPageHtml } from './starmap-cluster-page.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const PROFILE_LIMIT = 16 * 1024;
 const WALLPAPER_LIMIT = 4 * 1024 * 1024;
 const FRAME_ANCESTORS = "frame-ancestors 'self' file: http://127.0.0.1:*";
 function readLocalWallpaper(dbPath) {
@@ -39,36 +39,9 @@ function readWallpaperPoster(wallpaper) {
   }
   return null;
 }
-function profileName(dbPath) {
-  const file = path.join(path.dirname(dbPath), 'cetvia-profile.json');
-  try {
-    const info = lstatSync(file);
-    if (!info.isFile() || info.nlink !== 1 || info.size > PROFILE_LIMIT || path.relative(file, realpathSync.native(file))) return '伙伴';
-    const raw = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
-    const name = typeof raw?.name === 'string' ? raw.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 160) : '';
-    return name || '伙伴';
-  } catch { return '伙伴'; }
-}
 const htmlText = value => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 const scriptString = value => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, character => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0'));
 
-// Only the response's fixed UI labels are adapted. The animation modules and
-// all memory API payloads stay byte-for-byte independent of display settings.
-function profilePage(html, name) {
-  const threeBody = html.includes('function resetThreeBody()');
-  const companionKey = 'cetvia:profile-companion';
-  return html.split(/(<script\b[^>]*>[\s\S]*?<\/script\s*>)/gi).map(part => {
-    if (/^<script\b/i.test(part)) {
-      const adapted = part.replace(/(['"])小鲸\1/g, () => scriptString(threeBody ? companionKey : name))
-        .replace(/(['"])小鲸 · \1/g, () => scriptString(name + ' · '));
-      // Display names may equal "主人" or "电脑"; keep the third body's stable
-      // identity distinct so those valid names cannot break its orbit chain.
-      return threeBody ? adapted.replace('ctx.fillText(core.name,',
-        () => 'ctx.fillText(core.name===' + scriptString(companionKey) + '?' + scriptString(name) + ':core.name,') : adapted;
-    }
-    return part.replaceAll('小鲸', () => htmlText(name));
-  }).join('');
-}
 const send = (res, code, body, type = 'application/json; charset=utf-8') => {
   res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store',
     'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
@@ -77,12 +50,16 @@ const send = (res, code, body, type = 'application/json; charset=utf-8') => {
 };
 
 export async function startStarmapServer({ port = 3336,
-  dbPath = path.resolve(here, '../../local/memory.db'), bridgeDbPath, bridgeAccess } = {}) {
+  dbPath = path.resolve(here, '../../local/memory.db'), local = path.dirname(dbPath), bridgeDbPath, bridgeAccess } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('CETVIA_STARMAP_PORT_INVALID');
   const reader = createStarmapReader(dbPath);
   const workshopWallpaper = readLocalWallpaper(dbPath);
   const workshopPoster = readWallpaperPoster(workshopWallpaper);
-  const clusterPage = () => starmapClusterPageHtml({
+  const labels = () => {
+    const name = readCompanionName(local);
+    return { nameHtml: htmlText(name), nameJs: scriptString(name) };
+  };
+  const clusterPage = options => starmapClusterPageHtml({ ...options,
     workshopWallpaper: Boolean(workshopWallpaper), workshopPoster: Boolean(workshopPoster),
   });
   let external;
@@ -125,7 +102,7 @@ export async function startStarmapServer({ port = 3336,
         }
         const route = '/' + url.pathname.slice(prefix.length);
         if (route === '/starmap/galaxy') {
-          return send(res, 200, profilePage(clusterPage(), profileName(dbPath)), 'text/html; charset=utf-8');
+          return send(res, 200, clusterPage(labels()), 'text/html; charset=utf-8');
         }
         if (site && site !== 'same-origin') return send(res, 403, { ok: false, error: 'SOURCE_REFUSED' });
         const bridge = external.read();
@@ -171,7 +148,7 @@ export async function startStarmapServer({ port = 3336,
         '/starmap/star': starmapStarPageHtml, '/starmap/galaxy': clusterPage,
         '/starmap/galaxy-old': starmapGalaxyPageHtml };
       if (Object.hasOwn(pages, url.pathname)) return send(res, 200,
-        profilePage(pages[url.pathname](), profileName(dbPath)), 'text/html; charset=utf-8');
+        pages[url.pathname](labels()), 'text/html; charset=utf-8');
       return send(res, 404, { ok: false, error: 'NOT_FOUND' });
     } catch (error) {
       if (error.code === 'CETVIA_STARMAP_QUERY_INVALID' || error.statusCode === 400) return send(res, 400, { ok: false, error: '星图查询参数无效。' });
@@ -199,6 +176,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   try {
     const service = await startStarmapServer({ port: Number(argOf('port', '3336')),
       dbPath: path.resolve(argOf('db', path.resolve(here, '../../local/memory.db'))),
+      local: argOf('local', undefined),
       bridgeDbPath: process.env.CETVIA_STARMAP_BRIDGE_DB, bridgeAccess: process.env.CETVIA_STARMAP_BRIDGE_ACCESS });
     const nonce = process.env.CETVIA_STARMAP_NONCE;
     process.send?.({ type: 'ready', port: service.port, nonce, bridgeReady: service.bridgeReady });

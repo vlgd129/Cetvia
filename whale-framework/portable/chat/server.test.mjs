@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { link, mkdir, mkdtemp, readFile, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +33,34 @@ function testPng(red, width = 1) {
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const emptyProfile = { name: '', subtitle: '', birthday: '', avatar: '' };
 const profileFields = { profile: emptyProfile, displayName: '伙伴', profileRevision: digest(JSON.stringify(emptyProfile)) };
+
+test('binds a current Douyin tool receipt to the corresponding scoped console reply', async t => {
+  const local = await mkdtemp(path.join(os.tmpdir(), 'cetvia-chat-search-'));
+  t.after(() => rm(local, { recursive: true, force: true }));
+  const dir = path.join(local, 'abilities');
+  await mkdir(dir);
+  const file = path.join(dir, 'existing-bridge-search.json');
+  const at = Date.now() - 500;
+  const id = '70225d01-e6b5-4242-b5f8-347aa50c472e';
+  const state = { ...defaultState, messages: [
+    { id: 'a', role: 'user', text: '在抖音帮我找两条鲸鱼视频', at: at - 500, panelScoped: true },
+    { id: 'b', role: 'assistant', text: '需要完成验证。', at: at + 200, panelScoped: true },
+  ] };
+  const f = await fixture(t, { state: async () => state }, { runtime: 'cetvia', chatMode: 'existing-bridge', localDirectory: local });
+  const cookie = (await f.authorize()).split(';', 1)[0];
+  const projected = async () => (await (await f.call('api/state', { headers: { cookie } })).json()).messages;
+  assert.equal((await projected())[1].searchTicket, undefined);
+  await writeFile(file, JSON.stringify({ id, length: 2, digest: digest(id + '鲸鱼'), at }));
+  assert.equal((await projected())[1].searchTicket, undefined);
+  state.messages[1].text += ' 搜索编号 ' + id;
+  assert.equal((await projected())[1].searchTicket, id);
+  state.messages[1].text = '需要完成验证。';
+  state.messages[0].text = '在抖音搜索猫';
+  assert.equal((await projected())[1].searchTicket, undefined);
+  state.messages[0].text = '在抖音搜索鲸鱼';
+  state.messages[1].panelScoped = false;
+  assert.equal((await projected())[1].searchTicket, undefined);
+});
 
 async function fixture(t, overrides = {}, options = {}) {
   const server = await startChatServer({

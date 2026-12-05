@@ -7,9 +7,11 @@ import AppCard from './AppCard.vue'
 const pending = ref<ChannelConnectionAction>()
 const result = ref<ChannelConnectionResult>()
 const error = ref('')
+const openingDsh = ref(false)
+const launchResult = ref<{ ok: boolean; message: string }>()
 const pendingLabels: Record<ChannelConnectionAction, string> = {
-  check: '正在检查小鲸通道…',
-  connect: '正在连接并修复小鲸通道…',
+  check: '正在检查 DSH 通道…',
+  connect: '正在连接并修复 DSH 通道…',
   pair: '正在检查本机配对…',
 }
 const stateLabels = { ok: '正常', attention: '待处理', error: '异常', skipped: '未检查' }
@@ -23,6 +25,7 @@ async function run(action: ChannelConnectionAction) {
   if (!cetvia?.channelConnection || pending.value) return
   pending.value = action
   result.value = undefined
+  launchResult.value = undefined
   error.value = ''
   try {
     result.value = await cetvia.channelConnection(action)
@@ -32,16 +35,34 @@ async function run(action: ChannelConnectionAction) {
     pending.value = undefined
   }
 }
+async function openDsh() {
+  if (!cetvia?.openDsh || openingDsh.value) return
+  openingDsh.value = true
+  launchResult.value = undefined
+  try {
+    launchResult.value = await cetvia.openDsh()
+  } catch {
+    launchResult.value = { ok: false, message: '未能打开 DSH，请重试。' }
+  } finally {
+    openingDsh.value = false
+  }
+}
 </script>
 
 <template>
-  <AppCard v-if="cetvia?.channelConnection" class="connection-card" title="小鲸通道"
-    :hint="qqEnabled ? '检查 QQ 网关、桥接和小鲸的会话授权。' : '检查桥接和小鲸的会话授权。'">
+  <AppCard v-if="cetvia?.channelConnection || cetvia?.openDsh" class="connection-card" title="DSH通道"
+    :hint="cetvia.channelConnection ? (qqEnabled ? '检查 QQ 网关、桥接和 DSH 会话授权。' : '检查桥接和 DSH 会话授权。') : undefined">
     <div class="controls">
-      <button class="primary" type="button" :disabled="!!pending" @click="run('connect')">连接并修复</button>
-      <button type="button" :disabled="!!pending" @click="run('check')">一键自检</button>
-      <button class="pair" type="button" :disabled="!!pending" @click="run('pair')">重新配对</button>
+      <button v-if="cetvia.openDsh" type="button" :disabled="openingDsh" @click="openDsh">
+        {{ openingDsh ? '正在打开…' : '打开 DSH' }}
+      </button>
+      <template v-if="cetvia.channelConnection">
+        <button class="primary" type="button" :disabled="!!pending" @click="run('connect')">连接并修复</button>
+        <button type="button" :disabled="!!pending" @click="run('check')">一键自检</button>
+        <button class="pair" type="button" :disabled="!!pending" @click="run('pair')">重新配对</button>
+      </template>
     </div>
+    <p v-if="launchResult" :class="launchResult.ok ? 'summary' : 'failure'" :role="launchResult.ok ? 'status' : 'alert'">{{ launchResult.message }}</p>
     <p v-if="pending || result" class="summary" role="status">
       {{ pending ? pendingLabels[pending] : result?.summary }}
     </p>
@@ -54,11 +75,11 @@ async function run(action: ChannelConnectionAction) {
         </template>
         <template v-else-if="result.fingerprint">
           <b>等待 DSH 授权</b>
-          <p>打开 DSH「设置 → Cetvia 本机配对」，核对下方指纹，选择小鲸的会话并点「允许」。然后回到这里点「连接并修复」。</p>
+          <p>打开 DSH「设置 → Cetvia 本机配对」，核对下方指纹，选择要连接的会话并点「允许」。然后回到这里点「连接并修复」。</p>
           <p>设备指纹 <code>{{ result.fingerprint }}</code></p>
           <p v-if="expires">请求有效至 {{ expires }}，过期后可点「重新配对」。</p>
         </template>
-        <p v-else>点「重新配对」获取设备指纹，再到 DSH 授权小鲸使用的会话。</p>
+        <p v-else>点「重新配对」获取设备指纹，再到 DSH 选择要授权的会话。</p>
       </div>
       <ul v-if="result.checks.length" class="checks" aria-label="通道检查结果">
         <li v-for="item in result.checks" :key="item.id">
@@ -89,7 +110,7 @@ async function run(action: ChannelConnectionAction) {
   cursor: pointer;
 }
 .controls button:hover:enabled { border-color: var(--wc-focus); }
-.controls .primary { background: #28578e; border-color: #86abd7; color: #fff; }
+.controls .primary { background: var(--wc-action); border-color: transparent; color: var(--wc-action-ink); font-weight: 600; }
 .controls .pair { background: transparent; }
 .controls button:disabled { opacity: .6; cursor: wait; }
 .summary, .failure { margin: 12px 0 0; font-size: var(--wc-font-md); }

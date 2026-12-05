@@ -3,6 +3,10 @@
 const path = require('node:path');
 const { createHash, createPublicKey, randomUUID, verify } = require('node:crypto');
 const { watch } = require('node:fs');
+// The installer bundles both shared helpers beside the plugin; tests run from the source tree.
+const bundledHelpers = require('node:fs').existsSync(path.join(__dirname,'tool-receipts.cjs'));
+const {createTurnReceipts} = require(bundledHelpers ? './tool-receipts.cjs' : '../../whale-framework/portable/chat/tool-receipts.cjs');
+const {panelDelivery} = require(bundledHelpers ? './console-receipts.cjs' : '../console-receipts.cjs');
 const { lstat, mkdir, open, readdir, realpath, rename, unlink, writeFile } = require('node:fs/promises');
 
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
@@ -88,23 +92,33 @@ async function chat(ctx, peer, sessionId, envelope, lifetime, onAdmit, onEvents)
     let unrelatedPrompt = false;
     let text = '';
     let startEvent, messageEvent;
+    let ownerEvent;
+    const receipts = createTurnReceipts(), panelCalls = new Map(), panelIds = new Set();
     while (!signal.aborted) {
       const frame = await iterator.next();
       if (frame.done) break;
       if (frame.value?.type !== 'event') continue;
       const { type, data, time, seq } = frame.value.event;
       if (type === 'turn/start' && Number.isSafeInteger(data.turn)) {
+        if (requestedTurn !== undefined) throw Error('AMBIGUOUS_TURN');
         currentTurn = data.turn;
         startEvent = { type, time, seq, data: { turn: currentTurn } };
         unrelatedPrompt = false;
       }
-      if (type === 'user/message' && currentTurn !== undefined && data.source?.kind === 'user') {
-        if (data.source.rpcId === requestId && data.source.principal?.kind === peer.principal.kind &&
-            data.source.principal?.fingerprint === peer.principal.fingerprint) requestedTurn = currentTurn;
+      if (type === 'user/message' && currentTurn !== undefined) {
+        if (requestedTurn === undefined && (data.turn === undefined || data.turn === currentTurn) &&
+            data.source?.kind === 'user' && data.source.rpcId === requestId && data.source.principal?.kind === peer.principal.kind &&
+            data.source.principal?.fingerprint === peer.principal.fingerprint) {
+          requestedTurn = currentTurn;
+          ownerEvent = {type,time,seq,data:{turn:currentTurn,source:{kind:'user',rpcId:requestId}}};
+        }
         else unrelatedPrompt = true;
         if (requestedTurn === currentTurn && unrelatedPrompt) throw Error('AMBIGUOUS_TURN');
       }
       if (requestedTurn === undefined || data.turn !== requestedTurn) continue;
+      receipts.observe(frame.value.event);
+      const delivery = panelDelivery(frame.value.event,panelCalls);
+      if (delivery && panelIds.size < 24) panelIds.add(delivery);
       if (type === 'assistant/message') {
         messageEvent = { type, time, seq };
         for (const part of data.message?.content ?? []) {
@@ -113,9 +127,10 @@ async function chat(ctx, peer, sessionId, envelope, lifetime, onAdmit, onEvents)
         if (text.length > 64 * 1024) throw Error('RESPONSE_TOO_LARGE');
       }
       if (type === 'turn/end') {
-        const completed = data.reason?.kind === 'completed' && Boolean(text.trim());
-        const events = [startEvent];
-        if (completed) events.push({ ...messageEvent, data: { turn: requestedTurn, message: { content: [{ type: 'text', text }] } } });
+        const completed = data.reason?.kind === 'completed' && Boolean(text.trim() || panelIds.size);
+        const events = [startEvent,ownerEvent];
+        if (completed) events.push({ type:'assistant/message', ...messageEvent, data: { turn: requestedTurn,
+          message: { content: text ? [{ type:'text', text }] : [] }, cetviaPairedReceipts:receipts.list(), cetviaPanelDeliveries:[...panelIds] } });
         events.push({ type, time, seq, data: { turn: requestedTurn, reason: { kind: completed ? 'completed' : 'error' } } });
         onEvents?.(events);
         if (data.reason?.kind !== 'completed' || !text.trim()) throw Error('INCOMPLETE_TURN');

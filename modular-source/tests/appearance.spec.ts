@@ -103,6 +103,25 @@ it('restores transparent mode and recovers glass settings after switching back',
   expect(JSON.parse(storage.get(glassKey)!)).toMatchObject({ surfaceMode: 'glass', glass: 0.66, glassBlur: 7 })
 })
 
+it('keeps quiet mode opt-in and resumes the user’s selected motion setting after fullscreen', async () => {
+  const { ocean, quietStatus } = await import('../src/stores/appearance')
+  expect(ocean.fullscreenQuiet).toBe(false)
+  ocean.fullscreenQuiet = true
+  quietStatus.value = { active: true, unavailable: false }
+  await nextTick()
+  expect(dataset.interfaceMotion).toBe('off')
+  expect(JSON.parse(storage.get(glassKey)!)).toMatchObject({ fullscreenQuiet: true, interfaceMotion: true })
+  quietStatus.value = { active: false, unavailable: false }
+  await nextTick()
+  expect(dataset.interfaceMotion).toBe('on')
+  ocean.interfaceMotion = false
+  quietStatus.value = { active: true, unavailable: false }
+  await nextTick()
+  quietStatus.value = { active: false, unavailable: false }
+  await nextTick()
+  expect(dataset.interfaceMotion).toBe('off')
+})
+
 it('renders the cached wallpaper immediately and preserves the selection on cancellation or failure', async () => {
   storage.set(wallpaperKey, JSON.stringify(selected))
   desktop.wallpaperCurrent.mockReturnValue(new Promise(() => {}))

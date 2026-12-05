@@ -23,15 +23,15 @@ defineProps<{
   align-items: center;
   gap: 14px;
   padding: 11px 0;
-  border-bottom: 1px dashed #e8dfd2;
+  border-bottom: 1px solid var(--wc-divider);
 }
 .row:last-child {
   border-bottom: 0;
 }
 .lab {
-  flex: 0 0 178px;
+  flex: 0 1 178px;
   font-size: 13.5px;
-  color: #d3e5f7;
+  color: var(--wc-ink-2);
 }
 .hint {
   display: block;
@@ -40,9 +40,15 @@ defineProps<{
   margin-top: 2px;
 }
 .ctl {
+  min-width: 0;
+  flex-wrap: wrap;
   flex: 1;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+@media (max-width: 760px) {
+  .row { flex-wrap: wrap; gap: 8px; }
+  .lab { flex-basis: 100%; }
 }
 </style>

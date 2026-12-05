@@ -273,6 +273,23 @@ test('ten route round trips keep one page load, its scroll and draft with no ext
     assert.equal(views[0].visible, true)
   }
   assert.equal(views.length, 1)
+  const draftEvents = []
+  const composer = { value: '原草稿', maxLength: 4000, focus() {}, setSelectionRange() {},
+    dispatchEvent(event) { draftEvents.push(event.type) } }
+  contents.getURL = () => desktopChatUrl
+  contents.executeJavaScriptInIsolatedWorld = async (_world, [{ code }]) =>
+    require('node:vm').runInNewContext(code, { Event, document: { querySelector: () => composer }, location: { href: desktopChatUrl } })
+  const literal = '鲸鱼\n"月光"'
+  assert.equal(await chat.addDraft(literal, false), 'occupied')
+  assert.equal(composer.value, '原草稿')
+  assert.equal(await chat.addDraft(literal, true), 'ok')
+  assert.equal(composer.value, '原草稿\n\n' + literal)
+  assert.deepEqual(draftEvents, ['input'])
+  composer.readOnly = true
+  assert.equal(await chat.addDraft('等待', true), 'busy')
+  assert.equal(await chat.addDraft('鲸'.repeat(2001), false), 'long')
+  contents.getURL = () => origin + '/chat/login'
+  assert.equal(await chat.addDraft('等待', true), 'busy')
   assert.equal(auths, 1)
   assert.equal(contents.loaded.length, 1)
   assert.ok(observations.every(value => value.scrollTop === before.scrollTop && value.draft === before.draft &&

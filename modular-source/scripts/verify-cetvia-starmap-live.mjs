@@ -192,6 +192,35 @@ try {
   await evaluate('$("results").querySelector(".result").click(); true');
   assert.equal(await evaluate('!entry && !silk && !$("panel").hidden'), true);
   report.steps.reducedMotion = { immediateDetail: true, noSilkAnimation: true };
+  // Read the real layout once, then exercise the same stationary view for one second at 144 Hz.
+  const stationary = await evaluate(`(() => {
+    const measure=Element.prototype.getBoundingClientRect,rect=Path2D.prototype.rect,direct=ctx.rect;
+    const originalPan=G.panX,originalQuality=G.quality;
+    let reads=0,dustRects=0,steadyReads;
+    Element.prototype.getBoundingClientRect=function(){reads++;return measure.call(this)};
+    Path2D.prototype.rect=function(...args){dustRects++;return rect.apply(this,args)};
+    ctx.rect=function(...args){dustRects++;return direct.apply(this,args)};
+    try{
+      G.panX+=1;G.quality='high';
+      sceneViewport();reads=0;
+      for(let i=0;i<144;i++)drawGalaxyDust(sceneProjection(sceneViewport()));
+      steadyReads=reads;
+      const still=dustRects;dustRects=0;
+      G.quality='low';drawGalaxyDust(sceneProjection(sceneViewport()));
+      const low=dustRects;dustRects=0;
+      G.quality='high';G.panY+=1;
+      try{drawGalaxyDust(sceneProjection(sceneViewport()))}finally{G.panY-=1}
+      return {steadyReads,still,low,moved:dustRects};
+    }finally{
+      Element.prototype.getBoundingClientRect=measure;Path2D.prototype.rect=rect;ctx.rect=direct;
+      G.panX=originalPan;G.quality=originalQuality;mark();
+    }
+  })()`);
+  assert.equal(stationary.steadyReads,0,'the steady viewport should not read layout during animation');
+  assert.ok(stationary.still>0&&stationary.still<=2*880,'the steady dust paths should be reused');
+  assert.ok(stationary.low>0&&stationary.low<=180,'changing quality must rebuild with the new density');
+  assert.ok(stationary.moved>stationary.low&&stationary.moved<=880,'moving the camera must replace the old dust geometry');
+  report.steps.stationaryGeometry=stationary;
   assert.deepEqual(report.errors, []);
   report.status = 'passed';
 } catch (error) {

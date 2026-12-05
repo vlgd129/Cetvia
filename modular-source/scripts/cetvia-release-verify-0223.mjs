@@ -63,7 +63,7 @@ async function manifest() {
     'app-core/control.mjs', 'app-core/verify.mjs',
     'app-core/chat/server.mjs', 'app-core/chat/stickers.mjs', 'app-core/integrated/worker.mjs',
     'app-core/integrated/tool-guard.mjs', 'cetviabridge/cetviabridge.mjs', 'cetviabridge/memory.mjs',
-    'cetviabridge/memory-path.cjs', 'cetviabridge/local-tools.mjs',
+    'cetviabridge/memory-path.cjs', 'cetviabridge/companion-profile.mjs', 'cetviabridge/local-tools.mjs',
     'cetviabridge/abilities/snowluma.mjs', 'cetviabridge/abilities/native-tools.mjs',
     'cetviabridge/abilities/modules-def.json', 'cetviabridge/abilities/modules-map.json',
     'cetviabridge/starmap/starmap-serve.mjs', 'cetviabridge/starmap/starmap-cluster-page.js', 'cetviabridge/starmap/deep-sky.webp',

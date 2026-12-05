@@ -56,6 +56,40 @@ test('role name follows first Markdown file, not profile display name; picker do
   assert.equal(picked.ok, true); assert.equal(fs.existsSync(path.join(f.local, 'brand')), false)
   assert.equal((await f.create({ selectAvatar: async () => null }).pick()).canceled, true)
 })
+test('picker preserves original PNG, oriented JPEG and WebP bytes for cropping', async t => {
+  const f = fixture(t)
+  const file = path.join(f.root, 'selected-avatar.png')
+  const service = f.create({ selectAvatar: async () => file })
+  // Solid-color 1100 × 2 images, with EXIF orientation 6 on the JPEG.
+  const samples = {
+    png: 'iVBORw0KGgoAAAANSUhEUgAABEwAAAACCAIAAADNft7iAAAAKklEQVR4nO3OAQkAMAgAMG8GwxrxsSwhHM6WYKduBwAAwC/ydQAAACAWDYyYAVimI7y2AAAAAElFTkSuQmCC',
+    jpeg: '/9j/4AAQSkZJRgABAQAAAQABAAD/4QAiRXhpZgAATU0AKgAAAAgAAQESAAMAAAABAAYAAAAAAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACBEwDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAT/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAAAAAAAAQH/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8ApATM1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf/Z',
+    webp: 'UklGRmYAAABXRUJQVlA4IFoAAADQBgCdASpMBAIAPm02mUmkIyKhIIgAgA2JaW7hdUAAe4+jLy/PbEXiCo57Yi8QVHPbEXiCo57Yi8QVHPbEPAAA/vlm/c3g5Xf//Z3f/9O7//p3f3vgAAAAAAA=',
+  }
+  for (const [type, encoded] of Object.entries(samples)) {
+    fs.writeFileSync(file, Buffer.from(encoded, 'base64'))
+    const picked = await service.pick()
+    assert.equal(picked.avatarDataUrl, 'data:image/' + type + ';base64,' + encoded)
+  }
+  await assert.rejects(service.save({ avatarDataUrl: 'data:image/png;base64,' + samples.jpeg }), /PNG/)
+  assert.equal((await service.read()).avatarUrl, null)
+})
+test('picker rejects oversized, unsupported, truncated and linked files without changing profile', async t => {
+  const f = fixture(t)
+  const file = path.join(f.root, 'selected-avatar.webp')
+  const service = f.create({ selectAvatar: async () => file })
+  const original = await service.read()
+  for (const bytes of [Buffer.from('<svg/>'), PNG.subarray(0, 8), Buffer.from('RIFF\x40\0\0\0WEBPVP8L\x30\0\0\0\x2f')]) {
+    fs.writeFileSync(file, bytes)
+    await assert.rejects(service.pick(), /头像文件/)
+  }
+  fs.writeFileSync(file, Buffer.alloc(2 * 1024 * 1024 + 1))
+  await assert.rejects(service.pick(), /大小限制/)
+  fs.writeFileSync(file, PNG)
+  fs.linkSync(file, path.join(f.root, 'linked.png'))
+  await assert.rejects(service.pick(), /本机文件路径/)
+  assert.deepEqual(await service.read(), original)
+})
 test('only valid calendar birthdays are accepted including month-day leap dates', () => {
   assert.equal(birthday('02-29'), '02-29'); assert.equal(birthday('2000-02-29'), '2000-02-29')
   assert.throws(() => birthday('1900-02-29')); assert.throws(() => birthday('04-31'))

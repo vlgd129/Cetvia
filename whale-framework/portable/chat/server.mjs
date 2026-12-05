@@ -3,6 +3,7 @@ import { lstat, open, readFile, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { crc32 } from 'node:zlib';
+import receipts from './tool-receipts.cjs';
 
 const HOST = '127.0.0.1';
 const COOKIE = 'whale_portable_chat';
@@ -252,7 +253,11 @@ function publicState(state, sending, integrated, setupEnabled, chatMode) {
     const { id, role, text, at } = message ?? {};
     if ((typeof id !== 'string' && !Number.isSafeInteger(id)) || (role !== 'user' && role !== 'assistant') ||
         typeof text !== 'string') continue;
+    const toolReceipts = role === 'assistant' && (chatMode !== 'existing-bridge' || message.panelScoped === true) && Array.isArray(message.toolReceipts)
+      ? message.toolReceipts.slice(-24).map(receipts.describeReceipt).filter(Boolean) : [];
+    const verification = toolReceipts.findLast(item => item.ticket)?.ticket;
     messages.push({ id, role, text, at: typeof at === 'string' || Number.isFinite(at) ? at : null,
+      ...(toolReceipts.length ? { toolReceipts } : {}), ...(verification ? { searchTicket: verification } : {}),
       ...(typeof message.requestId === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(message.requestId) ? { requestId: message.requestId } : {}),
       ...(message.panelScoped === true ? { panelScoped: true } : {}) });
   }
@@ -268,6 +273,40 @@ function publicState(state, sending, integrated, setupEnabled, chatMode) {
     ...(delivery ? { delivery } : {}), ...(error ? { error } : {}), ...(identity ? { identity } : {}),
     ...(turnState ? { turnState } : {}),
     ...(historyUnscoped ? { historyUnscoped: true } : {}) };
+}
+
+async function attachSearchTicket(state, localDirectory) {
+  if (!localDirectory || !state.messages.length) return;
+  const recent = state.messages.filter(row => state.chatMode !== 'existing-bridge' || row.panelScoped);
+  if (!recent.some(row => row.role === 'assistant' && /验证|登录/.test(row.text))) return;
+  const file = path.join(localDirectory, 'abilities', state.chatMode + '-search.json');
+  try {
+    const stat = await lstat(file, { bigint: true });
+    if (!stat.isFile() || stat.nlink !== 1n || stat.size > 2048n || path.relative(file, await realpath(file))) return;
+    const handle = await open(file, 'r');
+    let ticket;
+    try {
+      if (!sameFile(stat, await handle.stat({ bigint: true }))) return;
+      const body = Buffer.alloc(2049);
+      const { bytesRead } = await handle.read(body);
+      if (bytesRead !== Number(stat.size)) return;
+      ticket = JSON.parse(body.toString('utf8', 0, bytesRead));
+    } finally { await handle.close(); }
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(ticket.id) || !/^[0-9a-f]{64}$/.test(ticket.digest) ||
+        !Number.isInteger(ticket.length) || ticket.length < 1 || ticket.length > 100 || !Number.isSafeInteger(ticket.at) ||
+        ticket.at > Date.now() || Date.now() - ticket.at > 15 * 60_000) return;
+    const time = row => {
+      const value = typeof row.at === 'string' && !/^\d+$/.test(row.at) ? Date.parse(row.at) : Number(row.at);
+      return value < 1e12 ? value * 1000 : value;
+    };
+    for (const row of recent) {
+      if (row.role !== 'assistant' || row.searchTicket) continue;
+      const elapsed = time(row) - ticket.at;
+      if (!(elapsed >= -1500 && elapsed < 180000) || !/验证|登录/.test(row.text)) continue;
+      const echoedTicket = row.text.includes(ticket.id);
+      if (echoedTicket) { row.searchTicket = ticket.id; return; }
+    }
+  } catch { /* Missing or expired search metadata does not prevent reading chat. */ }
 }
 
 function validSetupOrigin(origin) {
@@ -517,6 +556,7 @@ export async function startChatServer({ port = 3333, code, dialogue, runtime, se
         }
       } else {
         let state = publicState(await dialogue.state(), sending, integrated, setupEnabled, chatMode);
+        if (integrated) await attachSearchTicket(state, localDirectory);
         const profile = await publicProfile(localDirectory);
         state = { ...state, profile: profile.profile, displayName: profile.displayName, profileRevision: profile.revision };
         if (stickers) {

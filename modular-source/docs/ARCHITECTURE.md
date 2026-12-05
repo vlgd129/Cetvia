@@ -1,6 +1,6 @@
 # Cetvia 桌面架构
 
-> 目标：小鲸（QQ 机器人）的桌面控制台前端。后端不变——只读复用 qq-bridge 的 HTTP API（`http://127.0.0.1:3100`）。
+> 目标：QQ 机器人的桌面控制台前端。后端不变——只读复用 qq-bridge 的 HTTP API（`http://127.0.0.1:3100`）。
 
 ## 分层
 
@@ -45,7 +45,7 @@
 - 路由 **hash 模式** + `base: './'`——Electron 以 `file://` 打开时可用。
 - UI 自建设计系统：`src/design/tokens.css`（米色纸质风 CSS 变量，取色自旧面板）。
 - 测试：vitest，`tests/**/*.spec.ts`，S1 只做 ApiClient 冒烟。
-- 命令一律 `D:\工具\nodejs\npm.cmd`（npm.ps1 被执行策略禁用）。
+- Windows PowerShell 如限制运行 npm.ps1，可使用 `npm.cmd`。
 - 代码与日志严禁出现真实 token。
 
 ## 里程碑

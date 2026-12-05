@@ -158,7 +158,7 @@ async function miniPackage() {
     'login-receipt.mjs', 'profile.mjs', 'runtime-install.mjs', 'runtime.mjs', 'tool-guard.mjs'];
   await Promise.all(modules.map(file => copyFile(path.join(tools, 'integrated', file), path.join(scratch, 'tools', 'integrated', file))));
   await mkdir(path.join(scratch, 'tools', 'chat', 'public'), { recursive: true });
-  await Promise.all(['server.mjs', 'tail.mjs', 'dialogue.mjs', 'public/index.html', 'public/style.css', 'public/app.js'].map(file =>
+  await Promise.all(['server.mjs', 'tool-receipts.cjs', 'tail.mjs', 'dialogue.mjs', 'public/index.html', 'public/style.css', 'public/app.js'].map(file =>
     copyFile(path.join(tools, 'chat', file), path.join(scratch, 'tools', 'chat', file))));
   const environment = Object.fromEntries(Object.entries(process.env)
     .filter(([name]) => !/^(WHALE_|DSH_|QQ_|CETVIA_|NODE_OPTIONS$|NODE_PATH$|NODE_(?:COMPILE_CACHE|V8_COVERAGE|USE_ENV_PROXY)$|(?:ALL|HTTP|HTTPS)_PROXY$)/i.test(name)));

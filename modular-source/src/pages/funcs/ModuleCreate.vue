@@ -60,7 +60,7 @@ onMounted(() => heading.value?.focus?.())
       </div>
       <div class="create-meta">
         <label>功能名称<input v-model="name" name="name" maxlength="100" placeholder="例如：我的日报" required></label>
-        <label>用途说明（可选）<input v-model="description" name="description" maxlength="800" placeholder="告诉小鲸什么时候用这个功能"></label>
+        <label>用途说明（可选）<input v-model="description" name="description" maxlength="800" placeholder="说明伙伴应在什么情况下使用此功能"></label>
       </div>
       <template v-if="template === 'lookup'">
         <div class="lookup-rows">

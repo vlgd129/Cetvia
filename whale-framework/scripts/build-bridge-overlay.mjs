@@ -76,7 +76,7 @@ function build([candidateInput, baseManifest, baselineInput, outputInput, ...ext
     });
     fs.writeFileSync(path.join(staging, manifestName), JSON.stringify({ version, kind: 'candidate-bridge-overlay',
       fileCount: entries.length, files: entries }, null, 2) + '\n', { flag: 'wx' });
-    fs.writeFileSync(path.join(staging, 'BRIDGE-UPDATE.md'), `# 小鲸桥接候选更新包 ${version}\n\n` +
+    fs.writeFileSync(path.join(staging, 'BRIDGE-UPDATE.md'), `# Cetvia 桥接候选更新包 ${version}\n\n` +
       '更新现有 QQ 桥接代码。正式对话继续使用现有 DSH。先在隔离环境安装和验收。\n\n' +
       '解压后阅读 [固定 QQ 网关说明](docs/fixed-qq-gateway.md)。安装前可用 `node scripts/rehearse-bridge-overlay.mjs --preflight <解压目录> <桥接目录>` 检查清单中的安装前指纹。演练时省略 `--preflight` 并指定隔离桥接副本。\n', { flag: 'wx' });
     const archive = path.join(staging, 'payload.zip');

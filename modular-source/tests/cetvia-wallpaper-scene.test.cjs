@@ -86,6 +86,27 @@ test('rejects Workshop projects that are not scenes before invoking Wallpaper En
   assert.equal(host.windowName, null)
 })
 
+test('only backgrounds the capture handle for the current named pop-out', async () => {
+  const folder = await temporaryFolder()
+  const project = await createProject(folder)
+  const engine = path.join(folder, 'wallpaper64.exe')
+  const helper = path.join(folder, 'windows-desktop.exe')
+  await fs.writeFile(engine, '')
+  const calls = []
+  const host = createWallpaperSceneHost({
+    enginePath: engine, desktopHelper: helper,
+    invoke: async (program, args) => calls.push({ program, args }),
+  })
+  const { windowName } = await host.open(project)
+  await assert.rejects(host.background('another-window', 'window:1234:0'), /窗口已更改/)
+  await assert.rejects(host.background(windowName, 'screen:1234:0'), /无法识别/)
+  await host.background(windowName, 'window:1234:0')
+  assert.deepEqual(calls[1], { program: helper, args: ['background-scene', windowName, '1234', engine] })
+  await host.close()
+  await assert.rejects(host.background(windowName, 'window:1234:0'), /窗口已更改/)
+  assert.equal(calls.length, 3)
+})
+
 test('clears active host state if the close command fails', async () => {
   const folder = await temporaryFolder()
   const projectFolder = await createProject(folder)

@@ -25,24 +25,33 @@ test('Cetvia ships a provider implementation for every catalog entry', async t =
   const local = await fixture(t);
   const registered = captureProviderTools(local, z);
   assert.deepEqual([...registered.keys()].sort(), Object.keys(map).sort());
-  assert.equal(registered.size, 95);
   const panel = await createLocalAbilities(local).panel('abilityRegistry');
   assert.equal(panel.modules.length, 14);
   assert.equal(panel.modules.reduce((sum, group) => sum + group.nativeCount, 0), Object.keys(nativeTools).length);
+  const douyin = panel.modules.find(group => group.id === 'douyin');
+  const desktop = createNativeProviderTools(local, z);
+  for (const name of ['dy_feed', 'dy_search', 'dy_view', 'dy_next']) {
+    assert.ok(douyin.tools.includes(name), name);
+    assert.ok(desktop.has(name), name);
+    assert.equal(nativeTools[name], 'douyin');
+    assert.equal(Object.hasOwn(desktop.get(name).parameters.properties, 'token'), false);
+  }
 });
 
 test('ability settings persist and stop execution before the provider runs', async t => {
   const local = await fixture(t);
   let calls = 0;
   const panel = createLocalAbilities(local);
-  const invoke = createLocalAbilities(local).guard('dy_view', () => ++calls);
+  const tools = ['dy_view', 'dy_search', 'dy_next'];
+  const invokes = tools.map(name => createLocalAbilities(local).guard(name, () => ++calls));
   await panel.panel('abilityUpdate', { id: 'douyin', enabled: false });
-  assert.match((await invoke()).content[0].text, /关闭/);
+  for (const invoke of invokes) assert.match((await invoke()).content[0].text, /关闭/);
   assert.equal(calls, 0);
   const { entries } = await panel.panel('abilityAudit');
-  assert.equal(entries[0].tool, 'dy_view');
+  assert.deepEqual(entries.map(row => row.tool).sort(), tools.toSorted());
   await panel.panel('abilityUpdate', { id: 'douyin', enabled: true });
-  assert.equal(await invoke(), 1);
+  for (const invoke of invokes) await invoke();
+  assert.equal(calls, tools.length);
 });
 
 test('local QQ adapter requires app settings and sends only to the configured local tool service', async t => {
@@ -92,7 +101,7 @@ test('a running DSH MCP withdraws QQ tools while panel chat and other abilities 
   for (const name of ['qq_list_friends', 'qq_status', 'qq_send_private_message', 'qq_send_voice']) {
     assert.ok(!initial.includes(name), name);
   }
-  for (const name of ['qq_say_panel', 'qq_memory_read', 'qq_feel', 'qq_costs', 'dy_view', 'bili_search']) {
+  for (const name of ['qq_say_panel', 'qq_memory_read', 'qq_feel', 'qq_costs', 'dy_view', 'dy_search', 'dy_next', 'bili_search']) {
     assert.ok(initial.includes(name), name);
   }
   const setting = path.join(local, 'qq-integration.json');

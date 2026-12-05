@@ -105,6 +105,21 @@ test('existing bridge sends exactly one owner-private notify and observes a corr
   await assert.rejects(dialogue.send('关闭后不发'), { code: 'CHAT_UNAVAILABLE' });
 });
 
+test('only a receipt attributed to this owner and assistant request is returned in panel history', async t => {
+  const { dialogue, history } = await fixture(t, { fetchImpl: () => json({ ok: true, bridge: true, dshReady: true }) });
+  const requestId = 'c4925c3a-12f3-4f37-8617-8ba02420ae39';
+  const item = { name: 'dy_search', status: 'done', count: 3, arguments: 'private-input' };
+  const row = { role: 'assistant', text: '合成回复', key: 'private:' + owner,
+    source: { channel: 'console', rpcId: requestId }, requestId, toolReceipts: [item] };
+  history.rows.push({ ...row, id:'valid' }, { ...row, id:'other-owner', key:'private:99999' },
+    { ...row, id:'other-rpc', source:{ channel:'console', rpcId:'different' } },
+    { ...row, id:'user-row', role:'user' });
+  const { messages } = await dialogue.state();
+  assert.deepEqual(messages.find(m => m.id === 'valid').toolReceipts, [{ name:'dy_search', status:'done', count:3 }]);
+  assert.ok(messages.filter(m => m.id !== 'valid').every(m => !m.toolReceipts));
+  assert.ok(!JSON.stringify(messages).includes('private-input'));
+});
+
 test('existing bridge hides unscoped QQ rows and requires request correlation for reply status', async t => {
   let now = 1000;
   const { config, dialogue, history } = await fixture(t, { now: () => now, waitMs: 10, fetchImpl: url => {

@@ -39,6 +39,9 @@ export function localDouyinDebuggerUrl(address, port, type) {
 
 export function douyinPageLocationGuard(target) {
   const { origin, pathname } = new URL(target);
+  if (origin === ORIGIN && pathname === '/jingxuan') {
+    return `location.origin === ${JSON.stringify(origin)} && /^(?:\\/|\\/jingxuan(?:\\/\\d{6,24})?\\/?)$/.test(location.pathname)`;
+  }
   return `location.origin === ${JSON.stringify(origin)} && location.pathname.replace(/\\/$/, '') === ${JSON.stringify(pathname.replace(/\/$/, ''))}`;
 }
 
@@ -156,9 +159,13 @@ export async function connectDouyinDevTools(address, { WebSocketImpl = WebSocket
 
   return {
     close,
+    send,
     async click(x, y) {
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, x, y });
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, x, y });
+    },
+    async scroll({ x, y, deltaY }) {
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
     },
     async evaluate(expression) {
       const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -171,6 +178,32 @@ export async function connectDouyinDevTools(address, { WebSocketImpl = WebSocket
   };
 }
 
+// Creating a tab through /json/new can select it and raise Edge on Windows.
+export async function createDouyinBackgroundTab(port, url) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('抖音浏览器端口无效');
+  const endpoint = 'http://127.0.0.1:' + port;
+  const response = await fetch(endpoint + '/json/version', { signal: AbortSignal.timeout(3000) });
+  const version = response.ok && await response.json();
+  if (!localDouyinDebuggerUrl(version?.webSocketDebuggerUrl, port, 'browser')) throw Error('抖音浏览器没有返回本机连接');
+  const browser = await connectDouyinDevTools(version.webSocketDebuggerUrl);
+  let id;
+  try {
+    ({ targetId: id } = await browser.send('Target.createTarget', { url, background: true }));
+    if (typeof id !== 'string' || !id) throw Error('无法创建抖音后台标签页');
+    const deadline = Date.now() + 3000;
+    do {
+      const pages = await fetch(endpoint + '/json/list', { signal: AbortSignal.timeout(3000) });
+      const tab = pages.ok && (await pages.json()).find(row => row.type === 'page' && row.id === id);
+      if (localDouyinDebuggerUrl(tab?.webSocketDebuggerUrl, port, 'page')) return tab;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    } while (Date.now() < deadline);
+    throw Error('抖音浏览器没有返回后台标签页');
+  } catch (error) {
+    if (id) await browser.send('Target.closeTarget', { targetId: id }).catch(() => {});
+    throw error;
+  } finally { browser.close(); }
+}
+
 export function douyinPageIssue(text) {
   const value = String(text || '');
   if (/请完成安全验证|请进行安全验证|访问过于频繁|请完成下方验证|请完成验证后继续|验证码中间页|验证后继续访问|请完成验证后继续访问|拖动滑块/.test(value)) return '抖音要求完成网页验证，请在抖音浏览器窗口中处理后重试';
@@ -179,20 +212,102 @@ export function douyinPageIssue(text) {
   return '';
 }
 
+// Runs in the dedicated Douyin search tab, using the result cards the page has rendered.
+export function douyinRedirectIssue() {
+  if (location.origin !== 'https://www.douyin.com') return;
+  if (/^\/(?:verify|captcha)(?:\/|$)/.test(location.pathname)) return { text: '请完成安全验证' };
+  if (/^\/(?:passport|login)(?:\/|$)/.test(location.pathname)) return { text: '登录后搜索' };
+}
+
+export function douyinSearchState() {
+  const visible = (el) => !!el?.getClientRects().length && (el.checkVisibility?.() ?? true);
+  const title = document.title || '';
+  const dialogs = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], [data-e2e="login-modal"]'))
+    .filter(visible).map((el) => el.innerText || '').join('\n').slice(0, 1000);
+  const root = document.querySelector('#search-result-container, [data-e2e="search-result-list"], [data-e2e="search-result"], #search-content-area')
+    || document.querySelector('main') || document.body;
+  const cardSelector = '[data-e2e^="search-card"], [data-aweme-id], [id^="waterfall_item_"]';
+  const linkSelector = 'a[href*="/video/"], a[href*="modal_id="]';
+  const candidates = root?.querySelectorAll(cardSelector + ', ' + linkSelector) || [];
+  const entries = [];
+  const seen = new Set();
+  for (const el of candidates) {
+    if (!visible(el) || el.closest('aside, nav, [data-e2e="recommend-list"]')) continue;
+    const card = el.closest(cardSelector) || el;
+    const link = el.matches(linkSelector) ? el : card.querySelector(linkSelector);
+    const id = card.getAttribute('data-aweme-id') || /^waterfall_item_(\d{6,24})$/.exec(card.id || '')?.[1];
+    const href = /^\d{6,24}$/.test(id || '') ? 'https://www.douyin.com/video/' + id : link?.href;
+    if (!href || seen.has(href)) continue;
+    seen.add(href);
+    const label = card.getAttribute('title') || card.innerText || card.querySelector('img[alt]')?.alt || link?.getAttribute('aria-label') || '';
+    entries.push({ href, title: label.replace(/\s+/g, ' ').trim().slice(0, 100) });
+    if (entries.length >= 80) break;
+  }
+  const pageText = (root?.innerText || '').slice(0, 4500);
+  const empty = !entries.length && /暂无搜索结果|未找到相关|没有找到|暂时没有更多搜索结果/.test(pageText);
+  const text = [title, dialogs, entries.length ? '' : (document.body?.innerText || '').slice(0, 2500)].join('\n');
+  return { entries, empty, text };
+}
+
 export function douyinFeedState(search = false) {
   const selector = search
     ? '[data-aweme-id],[data-e2e="search-card-item"],[data-e2e="search-result"] a[href*="/video/"],[id^="waterfall_item_"],#search-result-container a[href*="/video/"]'
-    : '.discover-video-card-item,[data-aweme-id],a[href*="/video/"],a[href*="modal_id="]';
+    : '.discover-video-card-item,[data-aweme-id],[data-item-id],[id^="waterfall_item_"],[data-e2e="feed-active-video"],a[href*="/video/"],a[href*="modal_id="]';
   const entries = [];
   for (const card of document.querySelectorAll(selector)) {
-    if (!card.getClientRects().length || card.closest('aside,nav,[data-e2e="recommend-list"]')) continue;
-    const id = card.getAttribute('data-aweme-id');
+    if (!card.getClientRects().length || card.closest(search ? 'aside,nav,[data-e2e="recommend-list"]' : 'aside,nav')) continue;
+    const id = card.getAttribute('data-aweme-id') || card.getAttribute('data-item-id') ||
+      /^waterfall_item_(\d{6,24})$/.exec(card.id || '')?.[1];
     const link = card.matches('a[href]') ? card : card.querySelector('a[href*="/video/"],a[href*="modal_id="]');
     const href = /^\d{6,24}$/.test(id || '') ? 'https://www.douyin.com/video/' + id : link?.href;
     if (href) entries.push({ href, title: (card.getAttribute('title') || card.innerText || card.querySelector('img[alt]')?.alt || '').replace(/\s+/g, ' ').trim().slice(0, 120) });
     if (entries.length >= 80) break;
   }
+  if (!search && typeof location !== 'undefined') {
+    const url = new URL(location.href);
+    const id = url.searchParams.get('modal_id') || /^\/jingxuan\/(\d{6,24})\/?$/.exec(url.pathname)?.[1];
+    if (/^\d{6,24}$/.test(id || '')) entries.unshift({ href: 'https://www.douyin.com/video/' + id, title: document.title });
+  }
   return { entries, text: document.title + '\n' + (document.body?.innerText || '').slice(0, 4500) };
+}
+
+function douyinWheelTarget() {
+  const media = [...document.querySelectorAll('main video,video,main [data-aweme-id],.discover-video-card-item')];
+  for (const element of media) {
+    const rect = element.getBoundingClientRect();
+    const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
+    const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+    if (right - left > 40 && bottom - top > 40) {
+      return { x: (left + right) / 2, y: (top + bottom) / 2, deltaY: Math.round(innerHeight * 0.9) };
+    }
+  }
+  return { x: Math.floor(innerWidth / 2), y: Math.floor(innerHeight / 2), deltaY: Math.round(innerHeight * 0.9) };
+}
+
+export async function readDouyinFeedPage(page, waitForPage, seen = new Set()) {
+  const script = `(${douyinFeedState})()`;
+  const entries = new Map();
+  function collect(state) {
+    for (const entry of state.entries || []) {
+      const href = douyinVideoUrl(entry.href);
+      if (href && !seen.has(href) && !entries.has(href)) entries.set(href, { href, title: entry.title || '' });
+    }
+  }
+  let state = await waitForPage(page, script, current => current.entries?.some(entry => douyinVideoUrl(entry.href)), 8000);
+  if (douyinPageIssue(state.text)) return { ...state, entries: [] };
+  collect(state);
+  for (let attempt = 0; entries.size < 2 && attempt < 4; attempt++) {
+    const target = await page.evaluate(`(${douyinWheelTarget})()`);
+    if (!target || !await page.scroll(target)) break;
+    const known = new Set((state.entries || []).map(entry => douyinVideoUrl(entry.href)).filter(Boolean));
+    state = await waitForPage(page, script, current => current.entries?.some(entry => {
+      const link = douyinVideoUrl(entry.href);
+      return link && !known.has(link);
+    }), 2000);
+    if (douyinPageIssue(state.text)) return { ...state, entries: [] };
+    collect(state);
+  }
+  return { ...state, entries: [...entries.values()] };
 }
 
 export function douyinCommentsState(open = false) {

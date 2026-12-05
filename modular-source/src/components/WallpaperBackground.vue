@@ -8,7 +8,7 @@ import {
   wallpaperSceneId, wallpaperSceneRetryCount,
 } from '@/stores/appearance'
 
-const props = defineProps<{ covered?: boolean; preview?: boolean }>()
+const props = defineProps<{ covered?: boolean; preview?: boolean; quiet?: boolean }>()
 const video = ref<HTMLVideoElement>()
 const sceneVideo = ref<HTMLVideoElement>()
 const sceneSnapshot = ref<HTMLCanvasElement>()
@@ -19,7 +19,7 @@ const scene = computed(() => wallpaper.value?.kind === 'scene' ? wallpaper.value
 const reduceMotion = ref(reduced.matches)
 const hidden = ref(document.hidden)
 const covered = computed(() => props.covered && !props.preview)
-const paused = computed(() => hidden.value || reduceMotion.value || covered.value)
+const paused = computed(() => hidden.value || reduceMotion.value || covered.value || Boolean(props.quiet))
 const releaseWebFrame = ref(false)
 const snapshotId = ref<string>()
 const sceneReady = ref(false)
@@ -202,13 +202,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <OceanBackground v-if="wallpaperInitialized && (!wallpaper || failed)" :paused="covered" :preview="preview" />
+  <OceanBackground v-if="wallpaperInitialized && (!wallpaper || failed)" :paused="covered || quiet" :preview="preview" />
   <div v-else class="desktop-wallpaper" aria-hidden="true">
     <template v-if="wallpaper">
       <img v-if="wallpaper.kind === 'image'" :key="wallpaper.id" :src="wallpaper.url" alt="" @error="failed = true" />
       <video v-else-if="wallpaper.kind === 'video'" :key="wallpaper.id" ref="video"
         :src="wallpaper.url" muted loop playsinline preload="metadata" @loadeddata="syncMotion" @error="failed = true" />
-      <iframe v-else-if="wallpaper.kind === 'web' && !releaseWebFrame" :key="wallpaper.id" ref="frame" :src="wallpaper.url" tabindex="-1"
+      <iframe v-else-if="wallpaper.kind === 'web' && !releaseWebFrame && !quiet" :key="wallpaper.id" ref="frame" :src="wallpaper.url" tabindex="-1"
         title="桌面壁纸" sandbox="allow-scripts" referrerpolicy="no-referrer" @load="webLoaded" />
       <template v-else-if="scene">
         <img v-if="scene.url && !sceneReady && snapshotId !== scene.id" :key="scene.id" :src="scene.url" alt="" />

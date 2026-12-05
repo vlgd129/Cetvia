@@ -2,6 +2,7 @@ const { lstat, readFile, realpath } = require('node:fs/promises')
 const path = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { CHAT_ORIGIN, CHAT_URL } = require('./cetvia-launcher.cjs')
+const { useChatDocument, scopedMessages, historyKey } = require('./cetvia-search.cjs')
 
 const UNLOCK_COOKIE = 'whale_portable_chat'
 const SESSION_TOKEN = /^[A-Za-z0-9_-]{43}$/
@@ -101,7 +102,7 @@ async function unlockNativeChat(root, cookies, fetchLocal = fetch) {
 
 function createCetviaChatWindow({
   WebContentsView, session, windowForChat, inChatRoute, onSetup, onSetupUnavailable, unlock = unlockNativeChat,
-  onStatus = () => {}, now = Date.now,
+  onStatus = () => {}, onKeyInput = () => {}, now = Date.now,
 }) {
   let current
   let bounds
@@ -117,12 +118,73 @@ function createCetviaChatWindow({
 
   function applyGlass(target) {
     if (!glass || !target?.ready || target.view.webContents.isDestroyed()) return
-    const { tint, opacity, blur, transparent } = glass
-    const style = `html[data-appearance="ocean"] { --ocean-glass: color-mix(in srgb, ${tint} ${opacity * 100}%, transparent); }
-      html[data-appearance="ocean"] :is(.topbar, .card, .composer) { background: var(--ocean-glass); }
-      html[data-appearance="ocean"] :is(.topbar, .card, .notice, .composer, .message p) { backdrop-filter: ${blur ? `blur(${blur}px)` : 'none'}; }
-      ${transparent ? `html[data-appearance="ocean"] :is(.card, .notice, .composer, .message p) { background: transparent; box-shadow: none; }
-      html[data-appearance="ocean"] .composer:focus-within { outline: 2px solid #8ecfeb; outline-offset: 1px; }` : ''}`
+    const { tint, opacity, blur, transparent, motion } = glass
+    const style = `:root[data-appearance="ocean"] {
+        --width: 810px;
+        --accent: #abe5de;
+        --accent-hover: #c3f2eb;
+        --line: rgb(174 211 225 / .22);
+        --muted: #b6ced8;
+        --ocean-glass: color-mix(in srgb, ${tint} ${opacity * 100}%, transparent);
+        --chat-backdrop: ${blur ? `blur(${blur}px) saturate(112%)` : 'none'};
+        --chat-gutter: clamp(14px, 3.5vw, 40px);
+      }
+      html[data-appearance="ocean"] :is(.messages, .notice, .composer-wrap) {
+        width: min(var(--width), calc(100% - 2 * var(--chat-gutter)));
+      }
+      html[data-appearance="ocean"] :is(.topbar, .card, .composer, .message p) {
+        background: var(--ocean-glass);
+      }
+      html[data-appearance="ocean"] :is(.topbar, .card, .notice, .composer, .message p, .sticker-panel) {
+        backdrop-filter: var(--chat-backdrop);
+      }
+      html[data-appearance="ocean"] .messages { gap: clamp(16px, 3vh, 24px); }
+      html[data-appearance="ocean"] .empty { position: relative; isolation: isolate; }
+      html[data-appearance="ocean"] .empty-mark { position: relative; overflow: visible; border-radius: 21px; }
+      html[data-appearance="ocean"] .empty-mark::after {
+        content: ''; position: absolute; inset: -11px -26px; border-radius: 50%; border: 1px solid rgb(227 212 174 / .48);
+        transform: rotate(-26deg); pointer-events: none;
+      }
+      html[data-appearance="ocean"] .empty h2 { font-family: "Palatino Linotype", Georgia, "STZhongsong", "SimSun", serif; font-size: clamp(24px, 3vw, 37px); }
+      ${motion ? `@media (prefers-reduced-motion: no-preference) {
+        html[data-appearance="ocean"] .composer { transition: border-color .18s ease-out, box-shadow .18s ease-out; }
+        html[data-appearance="ocean"] .empty-mark::after { animation: cetvia-arrival .95s ease-out both; }
+      }
+      @keyframes cetvia-arrival { from { opacity: .1; transform: rotate(-52deg) scale(.88); } to { opacity: 1; transform: rotate(-26deg); } }` : ''}
+      html[data-appearance="ocean"] .message p {
+        max-width: min(100%, 60ch); padding: 10px 15px; font-size: 14px; line-height: 1.8;
+        border-color: var(--line); border-radius: 4px 15px 15px; box-shadow: none;
+      }
+      html[data-appearance="ocean"] .message-user p {
+        border-color: rgb(159 222 214 / .38); border-radius: 15px 4px 15px 15px;
+        background: linear-gradient(rgb(123 202 192 / .12), rgb(123 202 192 / .12)), var(--ocean-glass);
+      }
+      html[data-appearance="ocean"] .byline { align-items: baseline; gap: 4px 9px; }
+      html[data-appearance="ocean"] .byline strong { font-weight: 600; }
+      html[data-appearance="ocean"] .card { padding: clamp(21px, 4vw, 32px); border-radius: 18px; }
+      html[data-appearance="ocean"] .composer-wrap { padding-block: 9px max(14px, env(safe-area-inset-bottom)); }
+      html[data-appearance="ocean"] .composer {
+        column-gap: 9px; padding: 8px 9px; border-color: var(--line); border-radius: 16px;
+        box-shadow: 0 5px 18px rgb(3 15 22 / .18);
+      }
+      html[data-appearance="ocean"] .composer-footer { margin: 6px 4px 0; }
+      html[data-appearance="ocean"] .composer:focus-within {
+        border-color: var(--accent); box-shadow: 0 0 0 2px rgb(171 229 222 / .18);
+      }
+      html[data-appearance="ocean"] .primary:not(:disabled) {
+        background: var(--accent); border-color: transparent; color: #0a3339; text-shadow: none;
+      }
+      html[data-appearance="ocean"] .primary:not(:disabled):hover { background: var(--accent-hover); }
+      html[data-appearance="ocean"] .primary:disabled {
+        background: rgb(163 194 203 / .16); border-color: var(--line); color: var(--muted);
+      }
+      html[data-appearance="ocean"] .send { border-radius: 11px; }
+      html[data-appearance="ocean"] :focus-visible { outline-color: var(--accent); }
+      ${transparent ? `:root[data-appearance="ocean"] { --chat-backdrop: none; }
+      html[data-appearance="ocean"] :is(.card, .notice, .composer, .message p) {
+        background: transparent; box-shadow: none;
+      }
+      html[data-appearance="ocean"] .composer:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }` : ''}`
     const script = `(() => { let element = document.getElementById('cetvia-desktop-glass');
       if (!element) { element = document.createElement('style'); element.id = 'cetvia-desktop-glass'; document.head.append(element); }
       element.textContent = ${JSON.stringify(style)}; })()`
@@ -180,6 +242,7 @@ function createCetviaChatWindow({
     } })
     view.setBackgroundColor('rgba(0, 0, 0, 0)')
     const contents = view.webContents
+    contents.on('before-input-event', onKeyInput)
     const invalidate = () => {
       if (current?.view !== view) return
       current.ready = false
@@ -271,8 +334,80 @@ function createCetviaChatWindow({
       return target.pending
   }
 
+  async function readSearchState(root) {
+    const partition = chatSession ?? session.fromPartition(CHAT_PARTITION, { cache: false })
+    if (!current?.ready) await unlock(root, partition.cookies)
+    const response = await partition.fetch(STATE_URL, {
+      credentials: 'include', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(6000),
+    })
+    if (!response.ok) { await response.body?.cancel(); throw Error('聊天暂时不可用。') }
+    return require('./cetvia-qq-status.cjs').jsonBody(response, 8 * 1024 * 1024)
+  }
+
   return {
     getStatus: () => status,
+    readSearchState,
+    async focusHistoryMessage(key) {
+      const target = current
+      if (!target?.ready || !inChatRoute()) return false
+      try {
+        const state = await readSearchState(target.root)
+        const row = scopedMessages(state).find(item => historyKey(state, item) === key)
+        if (!row) return false
+        const match = { id: row.id, role: row.role, text: row.text.replace(/^\[表情[^\]]*\]\s*/, '') }
+        for (let attempt = 0; attempt < 30 && current === target && inChatRoute(); attempt++) {
+          if (await useChatDocument(target.view.webContents, DESKTOP_CHAT_URL, 'history', match)) return true
+          await delay(120)
+        }
+      } catch { /* The other session may have replaced this one. */ }
+      return false
+    },
+    findMessages(query) {
+      return useChatDocument(current?.ready && current.view.webContents, DESKTOP_CHAT_URL, 'find', query.toLowerCase())
+    },
+    focusMessage(key) {
+      return useChatDocument(current?.ready && inChatRoute() && current.view.webContents, DESKTOP_CHAT_URL, 'focus', key)
+    },
+    getRoot: () => current?.root,
+    ownsDesktopChat(event) {
+      const contents = current?.view.webContents
+      return current?.ready && inChatRoute() && contents && !contents.isDestroyed() &&
+        event.sender === contents && event.senderFrame === contents.mainFrame && event.senderFrame?.url === DESKTOP_CHAT_URL
+    },
+    async starCandidate(id) {
+      const target = current
+      if (!target?.ready || !inChatRoute() || target.view.webContents.getURL() !== DESKTOP_CHAT_URL) throw Error('请先打开聊天。')
+      const response = await chatSession.fetch(STATE_URL, {
+        credentials: 'include', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(6000),
+      })
+      if (!response.ok) { await response.body?.cancel(); throw Error('暂时无法读取这条聊天记录。') }
+      const { jsonBody } = require('./cetvia-qq-status.cjs')
+      const state = await jsonBody(response, 8 * 1024 * 1024)
+      if (target !== current || !inChatRoute()) throw Error('聊天已切换，请重新选择。')
+      return require('./cetvia-chat-stars.cjs').embeddedCandidate(state, id)
+    },
+    async addDraft(text, append) {
+      const contents = current?.view.webContents
+      if (typeof text !== 'string' || !text.trim() || text.length > 4000 || Array.from(text).length > 2000) return 'long'
+      if (!current?.ready || !inChatRoute() || !contents || contents.isDestroyed() || contents.getURL() !== DESKTOP_CHAT_URL) return 'busy'
+      // Use an isolated world to edit the same native composer a user types in.
+      // Passing the draft as a JSON string literal also preserves quotes and newlines.
+      function insertDraft(expectedUrl, addition, allowAppend) {
+        const input = document.querySelector('#composer textarea#draft')
+        if (location.href !== expectedUrl || !input || input.disabled || input.readOnly) return 'busy'
+        if (input.value && !allowAppend) return 'occupied'
+        const value = input.value ? input.value + '\n\n' + addition : addition
+        if (Array.from(value).length > 2000 || value.length > input.maxLength) return 'long'
+        input.value = value
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.focus()
+        input.setSelectionRange(value.length, value.length)
+        return 'ok'
+      }
+      const code = '(' + insertDraft.toString() + ')(' + [DESKTOP_CHAT_URL, text, append === true].map(v => JSON.stringify(v)).join(',') + ')'
+      try { return await contents.executeJavaScriptInIsolatedWorld(1004, [{ code }]) }
+      catch { return 'busy' }
+    },
     acceptStatus(event, value) {
       const contents = current?.view.webContents
       if (!contents || !value || event.sender !== contents || event.senderFrame !== contents.mainFrame ||
@@ -291,7 +426,7 @@ function createCetviaChatWindow({
       if (!/^#[a-f0-9]{6}$/i.test(value?.tint) ||
           !Number.isFinite(value.opacity) || value.opacity < 0 || value.opacity > 1 ||
           !Number.isFinite(value.blur) || value.blur < 0 || value.blur > 32) return
-      glass = { tint: value.tint, opacity: value.opacity, blur: value.blur, transparent: value.transparent === true }
+      glass = { tint: value.tint, opacity: value.opacity, blur: value.blur, transparent: value.transparent === true, motion: value.motion !== false }
       applyGlass(current)
     },
     updateBounds(value) {

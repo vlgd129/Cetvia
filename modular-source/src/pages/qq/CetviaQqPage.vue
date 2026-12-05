@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { usePanelActivation } from '@/api/panelReads'
+import { useDocumentVisible } from '@/api/panelPolling'
 import AppCard from '@/components/AppCard.vue'
 import CetviaQqTools from './CetviaQqTools.vue'
 import CetviaExternalSend from './CetviaExternalSend.vue'
@@ -28,7 +29,6 @@ const qqExecutable = ref('')
 const webuiPassword = ref('')
 const clearWebuiPassword = ref(false)
 let alive = true
-let timer: ReturnType<typeof setInterval> | undefined
 
 const statusLabels: Record<CetviaQqStatus['state'], string> = {
   idle: '未启动',
@@ -75,7 +75,6 @@ function applyStatus(next: CetviaQqStatus) {
   const modeChanged = next.mode !== status.value?.mode
   status.value = next
   activation.markFresh()
-  now.value = Date.now()
   if (!portEdited.value || modeChanged || portDraft.value === String(next.bridgePort)) {
     portDraft.value = String(next.bridgePort)
     portEdited.value = false
@@ -227,23 +226,22 @@ function saveSettings() {
 }
 
 const activation = usePanelActivation(refresh)
-function startClock() {
-  if (typeof cetvia?.qqStatus !== 'function') return
-  now.value = Date.now()
-  if (timer !== undefined) return
-  timer = setInterval(() => { now.value = Date.now() }, 1000)
-}
-function stopClock() {
-  if (timer !== undefined) clearInterval(timer)
-  timer = undefined
-}
-onMounted(startClock)
-onActivated(startClock)
-onDeactivated(stopClock)
+const visible = useDocumentVisible()
+const lastDeadline = computed(() => Math.max(status.value?.cooldownUntil ?? 0, status.value?.snowlumaCooldownUntil ?? 0))
+watch([activation.active, visible, lastDeadline], ([active, shown, deadline], _, cleanup) => {
+  if (!active || !shown) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function tick() {
+    now.value = Date.now()
+    const remaining = deadline - now.value
+    if (remaining > 0) timer = setTimeout(tick, Math.min(1000, remaining))
+  }
+  tick()
+  cleanup(() => clearTimeout(timer))
+})
 
 onBeforeUnmount(() => {
   alive = false
-  stopClock()
 })
 </script>
 
@@ -255,7 +253,7 @@ onBeforeUnmount(() => {
         <div class="status-row">
           <span class="pill" :data-state="status?.state" role="status">{{ stateLabel }}</span>
           <div class="controls">
-            <RouterLink v-if="cetvia?.channelConnection" class="repair-link" to="/maint">小鲸通道自检与修复</RouterLink>
+            <RouterLink v-if="cetvia?.channelConnection" class="repair-link" to="/maint">DSH通道自检与修复</RouterLink>
             <button class="button" type="button" :disabled="operation !== null" @click="refresh">
               {{ operation === 'refresh' ? '正在刷新…' : '刷新状态' }}
             </button>

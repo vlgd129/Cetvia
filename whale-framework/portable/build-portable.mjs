@@ -104,7 +104,7 @@ for (const file of ['verify.mjs', 'control.mjs', 'gateway-worker.mjs', 'capabili
 }
 const chat = path.join(dirs.tools, 'chat');
 fs.mkdirSync(path.join(chat, 'public'), { recursive: true });
-for (const file of ['server.mjs', 'dialogue.mjs', 'tail.mjs', 'worker.mjs', 'contract.md', 'stickers.mjs', 'sticker-delivery.mjs',
+for (const file of ['server.mjs', 'tool-receipts.cjs', 'dialogue.mjs', 'tail.mjs', 'worker.mjs', 'contract.md', 'stickers.mjs', 'sticker-delivery.mjs',
   'stickers.test.mjs', 'sticker-delivery.test.mjs', 'tail.test.mjs', 'server.test.mjs', 'public.test.mjs', 'dialogue.test.mjs',
   'public/index.html', 'public/app.js', 'public/stickers.js', 'public/style.css', 'public/avatar-default.png']) {
   fs.copyFileSync(path.join(source, 'chat', file), path.join(chat, file));

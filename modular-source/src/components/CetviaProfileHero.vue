@@ -16,5 +16,17 @@ const profile = useProfileStore()
   </section>
 </template>
 <style scoped>
-.profile-hero{display:flex;align-items:center;gap:18px;margin:0 0 20px;padding:24px;border:1px solid #9bc7e52b;border-radius:17px;background:var(--wc-panel);backdrop-filter:var(--wc-glass-filter);color:#e9f5ff}.profile-hero-avatar{width:72px;height:72px;border-radius:20px;box-shadow:0 5px 20px #03162445}.profile-hero-text{min-width:0;flex:1}.profile-hero h2{font-size:23px;margin:0 0 6px;overflow-wrap:anywhere}.profile-hero h2 span{font-size:14px;font-weight:400;color:#b0cbdf}.profile-hero p{margin:2px 0;color:#b0cbdf;font-size:12px}.profile-hero-edit{font-size:12px;color:#c8e8ff;white-space:nowrap;text-decoration:none;border:1px solid #8ab3d44d;border-radius:9px;padding:8px 12px;background:#15436270}@media(max-width:700px){.profile-hero{flex-wrap:wrap}.profile-hero-edit{margin-left:90px}}
+.profile-hero {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px;
+  margin-bottom: 16px; padding: clamp(17px, 2.5vw, 28px);
+  color: var(--wc-ink); background: var(--wc-panel); backdrop-filter: var(--wc-glass-filter);
+  border: 1px solid var(--wc-line); border-radius: var(--wc-radius-lg); box-shadow: var(--wc-shadow);
+}
+.profile-hero-avatar { width: 64px; height: 64px; border-radius: 19px; border: 1px solid var(--wc-line); }
+.profile-hero-text { flex: 1 1 175px; min-width: 0; text-shadow: var(--wc-text-shadow); }
+.profile-hero h2 { margin: 0; font-size: clamp(21px, 2.3vw, 28px); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.profile-hero h2 span { color: var(--wc-muted); font-size: 14px; font-weight: 400; }
+.profile-hero p { margin: 4px 0 0; color: var(--wc-ink-2); font-size: 12px; }
+.profile-hero-edit { display: inline-flex; padding: 7px 13px; border: 1px solid var(--wc-line); border-radius: var(--wc-radius-sm); font-size: 13px; white-space: nowrap; text-decoration: none; color: var(--wc-ink); background: var(--wc-control); }
+.profile-hero-edit:hover { border-color: var(--wc-focus); }
 </style>

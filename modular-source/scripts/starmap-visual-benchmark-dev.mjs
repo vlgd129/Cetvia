@@ -192,16 +192,27 @@ try{
       };
       function render(time,points){
         G.sceneTime=time;G.projs=points;
+        if(tracksSprite){
+          arrivingStars.length=0;
+          for(const band of starBands)band.length=0;
+          for(const band of faintStarBands)band.length=0;
+          for(const item of points){
+            const n=item.n;
+            if(n.softHalo)starBands[n.breathBand].push(item);
+            else faintStarBands[n.colorIndex*BREATH_PERIODS.length+n.breathBand].push(item);
+          }
+        }
         spriteAlpha=null;captureSprite=points.length===1&&points[0]===sample;
         ctx.clearRect(0,0,W,H);drawMemoryStars(null,null);
         const pixels=ctx.getImageData(point.x-12.5,point.y-12.5,25,25).data;
-        let halo=0,coverage=0;
+        let halo=0,coverage=0,totalAlpha=0;
         for(let y=0;y<25;y++)for(let x=0;x<25;x++){
           const alpha=pixels[(y*25+x)*4+3],r2=(x-12)**2+(y-12)**2;
+          totalAlpha+=alpha;
           if(r2>=4&&r2<=81)halo+=alpha;
           if(alpha>=16)coverage++;
         }
-        return {core:pixels[(12*25+12)*4+3],halo,coverage,spriteAlpha};
+        return {core:pixels[(12*25+12)*4+3],halo,coverage,spriteAlpha,totalAlpha};
       }
       const solo=[sample],sampleSeconds=.125;
       // Repeated readback can switch Canvas2D raster backends. Warm that path
@@ -247,8 +258,17 @@ try{
         return render(4,crowded);
       });
       const borderHalo=Math.max(...crossing.map(frame=>frame.halo));
+      // Sweep one physical pixel in both directions with the breathing clock
+      // held still. The integrated light should remain steady as the star moves.
+      const small={n:{...node,starDiameter:10.375,softHalo:true,diffraction:false},p:{s:.8},arrival:1};
+      const light=[];
+      for(let y=0;y<8;y++)for(let x=0;x<8;x++){
+        small.p.x=point.x+x/8;small.p.y=point.y+y/8;
+        light.push(render(4,[small]).totalAlpha);
+      }
+      const subpixelLightVariation=(Math.max(...light)-Math.min(...light))/(light.reduce((a,b)=>a+b)/light.length);
       G.projs=original;ctx.drawImage=drawImage;
-      return {coreAlphaRange:range('core'),haloAlphaSumRange:[haloMin,haloMax],pixelCoverageRange:range('coverage'),periodSeconds:breaths,faintCoreAlphaRange,
+      return {coreAlphaRange:range('core'),haloAlphaSumRange:[haloMin,haloMax],pixelCoverageRange:range('coverage'),periodSeconds:breaths,faintCoreAlphaRange,subpixelLightVariation,
         maxBreathingHaloStepRatio:maxStep(steps,'halo')/Math.max(1,haloMax),
         denseWhenAloneCoreAlpha:isolatedCore,denseWithCompetitorCoreAlpha:crowdedCore,
         densityThresholdCrossing:{coreDifference:Math.abs(thresholdAfter.core-thresholdBefore.core),
@@ -262,14 +282,17 @@ try{
       const crossing=brightness.neighboringStarCrossing;
       const threshold=brightness.densityThresholdCrossing;
       const context=JSON.stringify(brightness);
-      assert.ok(dimCore>=160&&brightCore-dimCore<=10,'the centered star core stays bright and nearly steady: '+context);
+      // The existing core opacity spans .89–.96, or up to 18 alpha levels.
+      assert.ok(dimCore>=160&&brightCore-dimCore<=18,'the centered star core stays bright and nearly steady: '+context);
+      assert.ok(brightness.subpixelLightVariation<.05,'a compact moving star keeps its integrated light: '+context);
       if(brightness.faintCoreAlphaRange){
         const [dim,bright]=brightness.faintCoreAlphaRange;
         assert.ok(dim>=160&&bright-dim<=10,'faint stars stay visible through a full breath: '+context);
       }
       assert.ok(dimHalo>=brightHalo*.82&&dimHalo<brightHalo,'breathing only varies the halo gently: '+context);
       assert.ok(brightness.maxBreathingHaloStepRatio<=.04,'the breathing halo has no sudden jumps: '+context);
-      assert.ok(brightness.periodSeconds.length>=2&&brightness.periodSeconds.every(period=>period>=16&&period<=28),
+      assert.ok(brightness.periodSeconds.length>=2&&brightness.periodSeconds.every(period=>
+        [13,17,19,23,29,31].some(configured=>Math.abs(configured-period)<=.25)),
         'the halo completes multiple slow breaths over the sampled interval: '+context);
       assert.ok(crossing.minCoreAlpha>=160&&crossing.maxCoreStep<=10&&crossing.maxHaloStepRatio<=.12,
         'a nearby star crossing the old density cell boundary must not switch the glow off or on: '+context);

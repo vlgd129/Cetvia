@@ -32,12 +32,12 @@ defineProps<{
   align-items: baseline;
   flex-wrap: wrap;
   gap: 3px 12px;
-  padding: 14px 18px 12px;
-  border-bottom: 1px solid var(--wc-line);
+  padding: 17px 20px 13px;
+  background: linear-gradient(110deg, rgb(235 215 169 / .055), transparent 64%);
 }
 .card-head b {
-  font-size: 14px;
-  font-weight: 650;
+  font-size: var(--wc-font-xl);
+  font-weight: 600;
   color: var(--wc-ink);
   text-shadow: var(--wc-text-shadow);
 }
@@ -47,6 +47,6 @@ defineProps<{
   text-shadow: var(--wc-text-shadow);
 }
 .card-body {
-  padding: 8px 18px 14px;
+  padding: 9px 20px 15px;
 }
 </style>

@@ -110,7 +110,7 @@ usePanelRefresh(() => void refresh(true))
 .md-body :deep(h3) {
   font-size: 15px;
   margin: 14px 0 4px;
-  color: #5a4c3d;
+  color: var(--wc-ink);
 }
 .md-body :deep(h4) {
   font-size: 13.5px;
@@ -125,10 +125,10 @@ usePanelRefresh(() => void refresh(true))
 .md-body :deep(blockquote) {
   margin: 8px 0;
   padding: 6px 12px;
-  border-left: 3px solid #d8c9b6;
-  color: #8b7a66;
+  border-left: 2px solid var(--wc-action);
+  color: var(--wc-ink-2);
   font-size: 13px;
-  background: rgba(44, 96, 146, 0.85);
+  background: var(--wc-control);
 }
 .md-body :deep(ul) {
   margin: 4px 0;
@@ -141,9 +141,9 @@ usePanelRefresh(() => void refresh(true))
   margin-top: 14px;
   padding: 8px 14px;
   font-size: 12px;
-  color: #8a6a3b;
-  background: #faf3e3;
-  border: 1px solid #ead9b0;
+  color: var(--wc-alert-ink);
+  background: var(--wc-alert-bg);
+  border: 1px solid var(--wc-alert-line);
   border-radius: var(--wc-radius-md);
 }
 .btn {

@@ -5,10 +5,34 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createCetviaMemory } from '../../modular-source/cetviabridge/memory.mjs';
 import * as localModule from '../../modular-source/cetviabridge/local-tools.mjs';
-import { installCetviaToolGuard } from '../portable/integrated/tool-guard.mjs';
+import { installCetviaToolGuard, memoryConversation } from '../portable/integrated/tool-guard.mjs';
 
 const fixtureParent = realpathSync.native(path.dirname(fileURLToPath(import.meta.url)));
 const signal = new AbortController().signal;
+
+test('star provenance follows the current verified chat request and excludes tool output and model reasoning', () => {
+  const receipt = { sessionId: 'local-1', marker: 'abcdefghijklmnopqrstuvwx', pending: { requestId: 'current' } };
+  const user = (seq, id, value) => ({ seq, time: 1000 + seq, type: 'user/message', data: {
+    source: { kind: 'user', rpcId: id }, content: [{ type: 'text',
+      text: 'Private persona\n[CETVIA_MESSAGE ' + receipt.marker + ']\n' + JSON.stringify(value) }] } });
+  const events = [
+    { type: 'turn/start', data: { turn: 1 } }, user(1, 'previous', '昨晚下雨了'),
+    { type: 'assistant/message', time: 1002, data: { turn: 1, message: { content: [
+      { type: 'reasoning', text: 'private' }, { type: 'text', text: '喜欢听雨吗？' }] } } },
+    { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { type: 'turn/start', data: { turn: 2 } }, user(5, 'current', '记住我喜欢雨声。'),
+    { type: 'tool/result', data: { content: 'private' } },
+  ];
+  const session = { id: 'local-1', seq: events.length, snapshotEvents: start => events.slice(start) };
+  const origin = memoryConversation(session, receipt);
+  assert.deepEqual(origin.messages.map(m => m.text), ['昨晚下雨了', '喜欢听雨吗？', '记住我喜欢雨声。']);
+  assert.equal(origin.seq, 5);
+  assert.equal(memoryConversation(session, { ...receipt, sessionId: 'external' }), null);
+  assert.equal(memoryConversation(session, { ...receipt, marker: 'xxxxxxxxxxxxxxxxxxxxxxxx' }), null);
+  assert.equal(memoryConversation(session, { ...receipt, pending: { requestId: 'previous' } }), null);
+  events.push(user(7, 'another', '其他并行输入'));
+  assert.equal(memoryConversation(session, receipt), null);
+});
 
 function useFixture(t, { validHome = true, missingModule = false, loadLocalTools } = {}) {
   const root = mkdtempSync(path.join(fixtureParent, 'cetvia-tool-guard-fixture-'));

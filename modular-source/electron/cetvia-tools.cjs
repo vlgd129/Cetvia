@@ -14,7 +14,7 @@ const permissionLabels = {
 const idPattern = /^(?:ext:)?[a-z0-9][a-z0-9._-]{0,95}$/i
 const defaultOrigin = 'http://127.0.0.1:3342'
 
-function createModuleClient({ toolsDir, dataDir, nodePath, openPath, confirm, selectModule, confirmReplace, openStarmap, fetchImpl = fetch, defaultMode = 'bundled', port = 3342 }) {
+function createModuleClient({ toolsDir, dataDir, nodePath, openPath, confirm, selectModule, confirmReplace, openStarmap, quietMarker, fetchImpl = fetch, defaultMode = 'bundled', port = 3342 }) {
   let startup
   let child
   let boundPort = port
@@ -112,7 +112,7 @@ function createModuleClient({ toolsDir, dataDir, nodePath, openPath, confirm, se
     if (closed || generation !== initial) throw Error('能力服务设置已改变。')
     const active = createNodeChild(gatewayFile, ['--mode', 'bundled', '--data-dir', dataDir, '--port', String(port)], {
       execPath: nodePath, cwd: toolsDir, stdio: ['ignore','ignore','ignore','ipc'],
-      env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' },
+      env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '', ...(quietMarker && { CETVIA_FULLSCREEN_QUIET_MARKER: quietMarker }) },
     })
     child = active
     active.once('close', () => { if (child === active) { child = undefined; boundPort = port } })
@@ -180,7 +180,7 @@ function createModuleClient({ toolsDir, dataDir, nodePath, openPath, confirm, se
         const labels = module.permissions.map(key => permissionLabels[key] || key)
         const forWhale = module.permissions.length === 0 && !module.config?.some(field => field.secret) && module.actions?.length
         const detail = labels.length ? labels.join('、') : forWhale
-          ? '此模块在本机沙箱运行。授权并完成必填配置后，小鲸可以立即使用。'
+          ? '此模块在本机沙箱运行。授权并完成必填配置后，伙伴可以立即使用。'
           : '允许在功能页执行此模块声明的动作。'
         try {
           if (await confirm({ module, detail }) && stillActive()) {

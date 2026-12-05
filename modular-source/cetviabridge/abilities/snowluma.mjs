@@ -35,7 +35,9 @@ const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
 const server = new McpServer({ name: 'snowluma-safe', version: '0.2.23' });
 const refreshQqIntegration = registerProviderTools(server, z, {
   ROOT: bridgeRoot,
+  local,
   assets,
+  searchReceiptFile: path.join(local, 'abilities', 'existing-bridge-search.json'),
   auditFile: path.join(bridgeRoot, 'state', 'module-blocks.jsonl'),
   profile: path.join(dshHome, 'douyin-profile'),
   workspace: path.join(local, 'abilities', 'workspace'),

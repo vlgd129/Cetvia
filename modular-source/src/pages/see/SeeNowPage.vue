@@ -7,8 +7,9 @@
  *   画面用 desktopCapturer 在主进程取帧，走 IPC 回来
  * 所以这一页在没有 Electron 主进程（纯浏览器开发环境）里只会显示「需要桌面版」。
  */
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, nextTick } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { usePanelRefresh } from '@/api/panelReads'
+import { createPanelPolling, useDocumentVisible } from '@/api/panelPolling'
 
 type Msg = { id?: string; role: 'user' | 'assistant' | 'meta'; text: string; at: number }
 
@@ -46,18 +47,16 @@ const draft = ref('')
 const chatBox = ref<HTMLElement | null>(null)
 const lastTick = ref('')
 
-let shotTimer: number | null = null
-let chatTimer: number | null = null
+let capturePending = false
 let pageActive = true
 let chatInitialized = false
-let chatInitializing = false
 // 采集代数：每次开始/停止 +1，异步返回时代数不符就丢弃（防止晚到的帧把状态改回"采集中"）
 let capEpoch = 0
 
 const canSend = computed(() => draft.value.trim().length > 0)
 
 async function tickShot() {
-  if (!api) return
+  if (!api || !pageActive || mode.value !== 'frames') return
   const epoch = capEpoch
   try {
     const dataUrl = await api.frame()
@@ -104,29 +103,35 @@ async function startStream() {
   lastTick.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
 }
 
+const previewPolling = createPanelPolling({ read: tickShot, interval: 1000 })
+
 async function startCapture() {
-  if (!api || !pageActive || capturing.value) return
+  if (!api || !pageActive || capturePending || capturing.value) return
+  if (mode.value === 'frames') {
+    await previewPolling.refresh(true)
+    return
+  }
   const epoch = capEpoch
+  capturePending = true
   try {
     // 先试 GPU 桌面流（开销小，鼠标不发涩）
     await startStream()
-    return
   } catch {
-    /* 拿不到流就走单帧兜底 */
+    if (!pageActive || epoch !== capEpoch) return
+    mode.value = 'frames'
+    api.startCapture?.()
+    previewPolling.activate()
+  } finally {
+    if (epoch === capEpoch) capturePending = false
   }
-  if (!pageActive || epoch !== capEpoch) return
-  mode.value = 'frames'
-  api?.startCapture?.()
-  void tickShot()
-  shotTimer = window.setInterval(tickShot, 1000)
 }
 
 function cleanupAll() {
   capEpoch += 1
   pttEpoch += 1
   pttPending = false
-  if (shotTimer) window.clearInterval(shotTimer)
-  shotTimer = null
+  capturePending = false
+  previewPolling.deactivate()
   if (stream) {
     for (const track of stream.getTracks()) track.stop()
     stream = null
@@ -175,6 +180,10 @@ function trimMessages() {
   if (messages.value.length > MAX_KEEP) {
     messages.value = messages.value.slice(-MAX_KEEP)
   }
+  if (seenIds.size > MAX_KEEP * 2) {
+    seenIds.clear()
+    for (const message of messages.value) if (message.id) seenIds.add(message.id)
+  }
 }
 
 function onChatScroll() {
@@ -195,49 +204,28 @@ function dedupe(list: Msg[]): Msg[] {
   return out
 }
 
-async function pollChat() {
-  if (!api || !pageActive) return
-  try {
-    const r = await api.chatPoll()
-    const fresh = dedupe(r?.messages ?? [])
-    if (fresh.length) {
-      messages.value.push(...fresh)
-      trimMessages()
-      await scrollToBottom()
-    }
-  } catch {
-    /* 读不到不吵人 */
-  }
-}
-
-async function initChat() {
-  if (!api || chatInitializing || chatInitialized) return
-  chatInitializing = true
-  try {
-    const r = await api.chatInit()
-    if (r?.messages?.length) {
-      seenIds.clear()
-      messages.value = dedupe(r.messages)
-      await scrollToBottom()
-    }
-  } catch {
-    /* 首次还没这个文件 */
-  } finally {
-    chatInitializing = false
-    chatInitialized = true
-  }
-  startChatPolling()
-}
-
-function startChatPolling() {
-  if (!pageActive || !api || chatTimer !== null) return
-  chatTimer = window.setInterval(pollChat, 700)
-}
+const visible = useDocumentVisible()
+watch(visible, shown => previewPolling.visibility(shown), { immediate: true, flush: 'sync' })
+const chatPolling = createPanelPolling({ interval: 700, async read() {
+  if (!api) return
+  const first = !chatInitialized
+  const result = await (first ? api.chatInit() : api.chatPoll())
+  chatInitialized = true
+  // 主进程已经推进文件游标，即使此时窗口刚隐藏也要接收这批消息。
+  const fresh = dedupe(result?.messages ?? []).slice(-MAX_KEEP)
+  if (!fresh.length) return
+  if (first) messages.value.unshift(...fresh)
+  else messages.value.push(...fresh)
+  trimMessages()
+  await scrollToBottom()
+} })
+// 主进程在读取聊天增量时分发弹幕，打开弹幕时仍需继续读。
+watch(() => danmaku.value || (visible.value && chatOpen.value),
+  needed => chatPolling.visibility(needed), { immediate: true, flush: 'sync' })
 
 function activatePage() {
   pageActive = true
-  if (!chatInitialized) void initChat()
-  else startChatPolling()
+  if (api) chatPolling.activate()
 }
 
 function deactivatePage() {
@@ -245,8 +233,7 @@ function deactivatePage() {
   const wasCapturing = capturing.value
   cleanupAll()
   if (wasCapturing) { stopped.value = true; stateText.value = '已暂停' }
-  if (chatTimer !== null) window.clearInterval(chatTimer)
-  chatTimer = null
+  chatPolling.deactivate()
 }
 
 // ── 按住说话：MediaRecorder 录 opus → 主进程 ffmpeg 转 wav → ASR → 自动发送 ──
@@ -412,7 +399,7 @@ onMounted(activatePage)
 onActivated(activatePage)
 onDeactivated(deactivatePage)
 onBeforeUnmount(deactivatePage)
-usePanelRefresh(() => { void pollChat() })
+usePanelRefresh(() => { void chatPolling.refresh(true) })
 </script>
 
 <template>

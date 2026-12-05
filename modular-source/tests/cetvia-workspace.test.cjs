@@ -21,6 +21,73 @@ function fixture(t, services = {}) {
 const code = expected => error => error.code === expected
 const configFile = local => path.join(local, 'cetviabridge', 'config.json')
 
+function externalRoleFixture(t) {
+  const f = fixture(t)
+  const bridge = path.join(f.root, 'bridge')
+  const roleFile = path.join(bridge, 'roles', '星河.md')
+  const state = path.join(bridge, 'state', 'current-role.json')
+  const cfg = path.join(bridge, 'config.json')
+  fs.mkdirSync(path.dirname(roleFile), { recursive: true })
+  fs.mkdirSync(path.dirname(state))
+  const settings = { mode: 'existing-bridge', existingBridge: { origin: 'http://127.0.0.1:3100', bridgeConfig: cfg } }
+  const configure = () => fs.writeFileSync(path.join(f.local, 'cetvia-config.json'), JSON.stringify(settings))
+  configure()
+  fs.writeFileSync(cfg, JSON.stringify({ ownerQQ: '12345', role: { maxInjectChars: 50 } }))
+  fs.writeFileSync(state, JSON.stringify({ role: '星河' }))
+  fs.writeFileSync(roleFile, '合成人格原文')
+  return { ...f, settings, configure, state, roleFile, read: () => f.workspace.read('persona', { source: 'current' }) }
+}
+
+test('the persona panel reads the selected external file without creating or changing a local card', async t => {
+  const f = externalRoleFixture(t)
+  assert.deepEqual(await f.read(), { ok: true, page: 'persona', source: 'external', readOnly: true, roleName: '星河', text: '合成人格原文' })
+  assert.equal(fs.existsSync(path.join(f.local, 'roles')), false)
+  const local = await f.workspace.read('persona', { source: 'local' })
+  assert.equal(local.readOnly, false)
+  await assert.rejects(f.workspace.save('persona', { source: 'current', text: '不能写入桥接', revision: local.revision }), code('LOCAL_INPUT_INVALID'))
+  await f.workspace.save('persona', { source: 'local', text: '本机草稿', revision: local.revision })
+  assert.equal((await f.read()).text, '合成人格原文')
+  fs.writeFileSync(f.roleFile, '更新后的原文')
+  assert.equal((await f.read()).text, '更新后的原文')
+  fs.writeFileSync(path.join(f.local, 'cetvia-config.json'), JSON.stringify({ mode: 'bundled-dsh' }))
+  assert.equal((await f.read()).text, '本机草稿')
+})
+
+test('an unselected, missing, oversized or redirected external card reports the error without local fallback', async t => {
+  const f = externalRoleFixture(t)
+  for (const role of [null, '../secret', 'CON', '已移除']) {
+    fs.writeFileSync(f.state, JSON.stringify({ role }))
+    const snapshot = await f.read()
+    assert.equal(snapshot.ok, false)
+    assert.equal(snapshot.source, 'external')
+    assert.equal(snapshot.text, undefined)
+  }
+  fs.writeFileSync(f.state, JSON.stringify({ role: '星河' }))
+  fs.writeFileSync(f.roleFile, 'x'.repeat(65537))
+  assert.equal((await f.read()).ok, false)
+  fs.writeFileSync(f.roleFile, '原文')
+  fs.linkSync(f.roleFile, path.join(f.root, 'linked.md'))
+  assert.equal((await f.read()).ok, false)
+  assert.equal(fs.existsSync(path.join(f.local, 'roles')), false)
+})
+
+test('reading an external card checks the configured loopback origin and the private chat key', async t => {
+  const f = externalRoleFixture(t)
+  f.settings.existingBridge.key = 'private:67890'
+  f.configure()
+  assert.equal((await f.read()).ok, false)
+  f.settings.existingBridge.key = 'private:12345'
+  f.settings.existingBridge.origin = 'http://127.0.0.1:3110'
+  f.configure()
+  assert.equal((await f.read()).ok, false)
+  f.settings.existingBridge.origin = 'http://192.0.2.1:3100'
+  f.configure()
+  assert.equal((await f.read()).ok, false)
+  f.settings.existingBridge.origin = 'http://127.0.0.1:3100'
+  f.configure()
+  assert.equal((await f.read()).ok, true)
+})
+
 test('a first-use personality is a blank local template, and text pages survive reopening', async t => {
   const f = fixture(t)
   const first = await f.workspace.read('persona')
@@ -59,6 +126,21 @@ test('a stale revision cannot overwrite another editor or an external file chang
   fs.writeFileSync(path.join(f.local, 'memory-notes.md'), '外部编辑器修改')
   await assert.rejects(f.workspace.save('memories', { text: '旧草稿', revision: current.revision }), code('LOCAL_CONFLICT'))
   assert.equal(fs.readFileSync(path.join(f.local, 'memory-notes.md'), 'utf8'), '外部编辑器修改')
+})
+
+test('the first 200 valid letters stay sorted and later letters can still be opened by name', async t => {
+  const f = fixture(t)
+  const dir = path.join(f.local, 'letters')
+  fs.mkdirSync(dir)
+  fs.mkdirSync(path.join(dir, '000-dir.md'))
+  fs.writeFileSync(path.join(dir, '000.tmp'), '')
+  const names = Array.from({ length: 205 }, (_, i) => String(i + 1).padStart(3, '0') + '.md')
+  for (const name of names.toReversed()) fs.writeFileSync(path.join(dir, name), name)
+  const first = await f.workspace.read('letters')
+  assert.equal(first.id, names[0])
+  assert.deepEqual(first.entries, names.slice(0, 200))
+  const later = await f.workspace.read('letters', { id: names[204] })
+  assert.equal(later.text, names[204])
 })
 
 test('personality uses the first local Markdown role and preserves a legacy persona without writing external identities', async t => {
@@ -101,6 +183,22 @@ test('UTF-8 text enforces the exact 256 KiB boundary for writes and existing rea
   await assert.rejects(f.workspace.save('memories', { text: atLimit + 'a', revision: saved.revision }), code('LOCAL_TOO_LARGE'))
   await assert.rejects(f.workspace.save('memories', { text: '字'.repeat(90_000), revision: saved.revision }), code('LOCAL_TOO_LARGE'))
   fs.writeFileSync(path.join(f.local, 'memory-notes.md'), atLimit + 'a')
+  await assert.rejects(f.workspace.read('memories'), code('LOCAL_TOO_LARGE'))
+})
+
+test('a concurrent append after fstat is read fully and remains subject to the text limit', async t => {
+  const f = fixture(t)
+  const file = path.join(f.local, 'memory-notes.md')
+  const stat = fs.fstatSync
+  let suffix = '新的中文内容'
+  t.mock.method(fs, 'fstatSync', function (fd) {
+    const snapshot = stat(fd)
+    fs.appendFileSync(file, suffix)
+    return snapshot
+  })
+  fs.writeFileSync(file, 'a')
+  assert.equal((await f.workspace.read('memories')).text, 'a' + suffix)
+  suffix = 'a'.repeat(256 * 1024)
   await assert.rejects(f.workspace.read('memories'), code('LOCAL_TOO_LARGE'))
 })
 
@@ -254,6 +352,7 @@ test('maintenance exposes only bounded logs and redacts credential-shaped values
   assert.ok(long.logs.split('\n').length <= 100)
   fs.writeFileSync(path.join(f.local, 'cetviabridge.log'), 'token=synthetic-token password:synthetic-password secret=synthetic-secret\n')
   const result = await f.workspace.read('maint')
+  assert.equal((await f.workspace.read('status')).logs, '')
   assert.equal(result.logs.includes('synthetic-token'), false)
   assert.equal(result.logs.includes('synthetic-password'), false)
   assert.equal(result.logs.includes('synthetic-secret'), false)

@@ -17,4 +17,4 @@ HTTP 历史鉴权、主人范围、source.channel 映射、QQ 与控制台消息
 node --test 'portable/chat/*.test.mjs' 'portable/integrated/*.test.mjs'
 ```
 
-此轮没有替换 D:\Cetvia，没有修改生产桥接，也没有重启小鲸。
+此轮没有替换 D:\Cetvia，没有修改生产桥接，也没有重启伙伴实例。

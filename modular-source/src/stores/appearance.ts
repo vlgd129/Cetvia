@@ -3,12 +3,14 @@ import { cetvia, type Wallpaper } from '@/cetvia'
 
 export interface OceanSettings {
   surfaceMode: 'glass' | 'transparent'
+  interfaceMotion: boolean
   /** 是否跟随真实时间自动昼夜 */
   autoTime: boolean
   /** 自动昼夜循环（12 分钟走完一天，源主题同款） */
   cycle: boolean
   /** 省电模式：较低海面分辨率，最高 30 帧/秒 */
   powerSave: boolean
+  fullscreenQuiet: boolean
   /** 手动时刻 0-24（autoTime=false 时生效） */
   hour: number
   /** 波浪强度 0.2-2.2 */
@@ -28,15 +30,17 @@ const WALLPAPER_KEY = 'wc.appearance.wallpaper'
 
 const DEFAULTS: OceanSettings = {
   surfaceMode: 'glass',
+  interfaceMotion: true,
   autoTime: true,
   cycle: false,
   powerSave: false,
+  fullscreenQuiet: false,
   hour: 21,
   wave: 1,
   speed: 1,
   glow: 1,
   glass: 0.74,
-  glassTint: '#1e4e7c',
+  glassTint: '#253d48',
   glassBlur: 16,
 }
 
@@ -47,15 +51,17 @@ function load(): OceanSettings {
     const o = JSON.parse(raw) as Partial<OceanSettings>
     return {
       surfaceMode: o.surfaceMode === 'transparent' ? 'transparent' : DEFAULTS.surfaceMode,
+      interfaceMotion: o.interfaceMotion !== false,
       autoTime: typeof o.autoTime === 'boolean' ? o.autoTime : DEFAULTS.autoTime,
       cycle: typeof o.cycle === 'boolean' ? o.cycle : DEFAULTS.cycle,
       powerSave: typeof o.powerSave === 'boolean' ? o.powerSave : DEFAULTS.powerSave,
+      fullscreenQuiet: o.fullscreenQuiet === true,
       hour: clamp(num(o.hour, DEFAULTS.hour), 0, 24),
       wave: clamp(num(o.wave, DEFAULTS.wave), 0.2, 2.2),
       speed: clamp(num(o.speed, DEFAULTS.speed), 0.2, 2.5),
       glow: clamp(num(o.glow, DEFAULTS.glow), 0.2, 2),
       glass: clamp(num(o.glass, DEFAULTS.glass), 0.35, 0.98),
-      glassTint: normalizeTint(o.glassTint),
+      glassTint: normalizeTint(o.glassTint ?? '#1e4e7c'),
       glassBlur: clamp(num(o.glassBlur, DEFAULTS.glassBlur), 0, 32),
     }
   } catch {
@@ -77,6 +83,8 @@ function normalizeTint(value: unknown): string {
 }
 
 export const ocean = reactive<OceanSettings>(load())
+export const quietStatus = shallowRef({ active: false, unavailable: false })
+export const fullscreenQuietSupported = Boolean(cetvia?.setFullscreenQuiet && cetvia.onFullscreenQuiet)
 export const surfaceAppearance = computed(() => {
   const transparent = ocean.surfaceMode === 'transparent'
   return {
@@ -94,6 +102,7 @@ function applyGlass() {
   const { tint, opacity, blur, transparent } = surfaceAppearance.value
   const deepOpacity = transparent ? 0 : Math.min(0.98, opacity + 0.06)
   root.dataset.surfaceMode = ocean.surfaceMode
+  root.dataset.interfaceMotion = ocean.interfaceMotion && !ocean.powerSave && !quietStatus.value.active ? 'on' : 'off'
   const { style } = root
   const rgb = [1, 3, 5].map(offset => Number.parseInt(tint.slice(offset, offset + 2), 16))
   const scaled = (ratios: number[]) => rgb.map((channel, index) => Math.round(channel * ratios[index]!)).join(' ')
@@ -119,6 +128,18 @@ watch(
 )
 
 applyGlass()
+watch(() => quietStatus.value.active, applyGlass)
+
+async function readRestoredAppearance() {
+  if (!cetvia?.restoredAppearance) return
+  const value = await cetvia.restoredAppearance()
+  if (!value) return
+  // Acknowledge only after persistence. An interrupted startup retries the import.
+  localStorage.setItem(KEY, JSON.stringify(value.settings))
+  Object.assign(ocean, { fullscreenQuiet: false }, value.settings)
+  await cetvia.restoredAppearance(value.id)
+}
+void readRestoredAppearance().catch(() => {})
 
 const cachedWallpaper = shallowRef(readCachedWallpaper())
 const wallpaperBusy = ref(false)

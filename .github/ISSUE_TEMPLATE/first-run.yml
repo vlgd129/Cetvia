@@ -1,0 +1,33 @@
+name: 首次使用反馈
+description: 告诉我们你在哪一步顺利完成，或遇到了什么问题。
+title: "[首次体验] "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Cetvia 和 Windows 版本
+      placeholder: 例如 Cetvia 0.2.24，Windows 11 x64
+  - type: dropdown
+    id: connection
+    attributes:
+      label: 你使用了哪种方式？
+      options:
+        - 离线示例
+        - 连接自己的模型
+        - 内置 DSH
+        - 已有本机桥接
+        - 还没完成安装
+  - type: checkboxes
+    id: steps
+    attributes:
+      label: 哪些步骤你自己完成了？
+      options:
+        - label: 从下载页安装并打开 Cetvia
+        - label: 点 ☆ 保存第一颗星
+        - label: 退出再打开后，从自己的星图找到原话（真实对话）
+        - label: 从这段记忆继续聊天（真实对话）
+  - type: textarea
+    id: experience
+    attributes:
+      label: 第一次需要帮助的是哪一步？
+      description: 可以写下你点了哪里、预期会看到什么、实际出现什么。附图前请遮住密钥、账号和私人对话。
